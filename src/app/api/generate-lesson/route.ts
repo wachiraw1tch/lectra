@@ -4,18 +4,22 @@ import { GeminiApiError, generateLessonFromSlides } from "@/lib/gemini/client";
 
 export const maxDuration = 300;
 
+const slideSchema = z
+  .object({
+    page: z.number().int().positive(),
+    hasVisuals: z.boolean().optional(),
+    imageBase64: z.string().min(10).optional(),
+    base64: z.string().min(10).optional(),
+    mimeType: z.string().optional(),
+    extractedText: z.string().max(12000).optional(),
+  })
+  .refine(
+    (sl) => Boolean(sl.imageBase64 || sl.base64 || sl.extractedText?.trim()),
+    { message: "Each slide must provide either an image or extracted text." },
+  );
+
 const bodySchema = z.object({
-  slides: z
-    .array(
-      z.object({
-        page: z.number().int().positive(),
-        base64: z.string().min(10),
-        mimeType: z.string().optional(),
-        extractedText: z.string().max(10000).optional(),
-      }),
-    )
-    .min(1)
-    .max(20),
+  slides: z.array(slideSchema).min(1).max(20),
   mode: z.enum(["exam_focus", "deep_mastery"]),
   languagePref: z.enum(["th_en", "auto"]).default("th_en"),
   previousContext: z
@@ -31,6 +35,17 @@ const bodySchema = z.object({
       totalBatches: z.number().int().positive(),
       pageStart: z.number().int().positive(),
       pageEnd: z.number().int().positive(),
+      topicFocus: z.string().max(600).optional(),
+    })
+    .optional(),
+  courseOutline: z.string().max(4000).optional(),
+  globalTitle: z.string().max(300).optional(),
+  topicFocus: z.string().max(600).optional(),
+  allBatchTopics: z.array(z.string().max(400)).max(30).optional(),
+  telemetry: z
+    .object({
+      visionSlidesCount: z.number().int().nonnegative(),
+      textOnlySlidesCount: z.number().int().nonnegative(),
     })
     .optional(),
 });
@@ -49,23 +64,28 @@ export async function POST(req: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) {
     return fail(
-      "Invalid request: provide 1-20 slides, a mode and a language preference.",
+      "Invalid request: provide 1-20 slides (image or text), a mode, and a language preference.",
       "BAD_REQUEST",
       400,
     );
   }
   try {
-    const { lesson, usedModel } = await generateLessonFromSlides(
+    const { lesson, usedModel, telemetry, batchTelemetry } = await generateLessonFromSlides(
       parsed.data.slides,
       parsed.data.mode,
       parsed.data.languagePref,
       {
         previousContext: parsed.data.previousContext,
         batchInfo: parsed.data.batchInfo,
+        courseOutline: parsed.data.courseOutline,
+        globalTitle: parsed.data.globalTitle,
+        topicFocus: parsed.data.topicFocus ?? parsed.data.batchInfo?.topicFocus,
+        allBatchTopics: parsed.data.allBatchTopics,
+        telemetry: parsed.data.telemetry,
         signal: req.signal,
       },
     );
-    return NextResponse.json({ lesson, usedModel });
+    return NextResponse.json({ lesson, usedModel, telemetry, batchTelemetry });
   } catch (err) {
     if (err instanceof GeminiApiError) {
       return fail(err.message, err.code, err.status, err.hint);

@@ -1,9 +1,9 @@
 "use client";
 
 import type { ComponentType } from "react";
-import { GitBranch, Layers, Network } from "lucide-react";
-import type { VisualSpec } from "@/types/lesson";
-import { cleanMathText } from "@/components/ui/RichText";
+import { BookOpen, GitBranch, Layers, Network } from "lucide-react";
+import type { TextSummaryVisualSpec, VisualSpec } from "@/types/lesson";
+import { cleanMathText, InlineRich } from "@/components/ui/RichText";
 import { StepFlowVisual } from "./StepFlowVisual";
 import { CompareMatrixVisual } from "./CompareMatrixVisual";
 import { InteractiveDiagramVisual } from "./InteractiveDiagramVisual";
@@ -16,6 +16,33 @@ interface RegistryEntry<T extends VisualSpec["type"]> {
   Component: ComponentType<{ spec: SpecOf<T> }>;
 }
 
+function TextSummaryFallbackVisual({ spec }: { spec: TextSummaryVisualSpec }) {
+  return (
+    <div className="lectra-inset space-y-3 rounded-2xl border border-[var(--border-subtle)] p-5 lg:p-6">
+      {spec.summary && (
+        <p className="study-prose text-[var(--text-primary)]">
+          <InlineRich text={spec.summary} />
+        </p>
+      )}
+      {spec.highlights.length > 0 && (
+        <ul className="study-prose space-y-2 border-t border-[var(--border-divider)] pt-3 text-[var(--text-primary)]">
+          {spec.highlights.map((item, idx) => (
+            <li key={idx} className="flex items-start gap-2.5">
+              <span
+                className="mt-[0.72em] h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: "var(--accent)" }}
+              />
+              <span>
+                <InlineRich text={item} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Phase 2 plug-in point: add a new template by adding an entry here (and its type in types/lesson.ts). */
 export const VISUAL_REGISTRY: { [K in VisualSpec["type"]]: RegistryEntry<K> } = {
   step_flow: { label: "Step Flow", icon: GitBranch, Component: StepFlowVisual },
@@ -24,6 +51,11 @@ export const VISUAL_REGISTRY: { [K in VisualSpec["type"]]: RegistryEntry<K> } = 
     label: "Interactive Diagram",
     icon: Network,
     Component: InteractiveDiagramVisual,
+  },
+  text_summary: {
+    label: "Concept Summary",
+    icon: BookOpen,
+    Component: TextSummaryFallbackVisual,
   },
 };
 

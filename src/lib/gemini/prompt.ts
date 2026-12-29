@@ -5,6 +5,13 @@ import type {
   LearningMode,
 } from "@/types/lesson";
 
+export interface OutlinePromptContext {
+  globalTitle?: string;
+  courseOutline?: string;
+  topicFocus?: string;
+  allBatchTopics?: string[];
+}
+
 function resolveLanguageRule(
   lang: LanguagePreference,
   previousContext?: BatchPreviousContext,
@@ -45,12 +52,14 @@ export function buildSystemPrompt(
   lang: LanguagePreference,
   batchInfo?: BatchInfo,
   previousContext?: BatchPreviousContext,
+  outlineContext?: OutlinePromptContext,
 ): string {
   const isMultiBatch = Boolean(batchInfo && batchInfo.totalBatches > 1);
   const batchSlideCount = batchInfo ? batchInfo.pageEnd - batchInfo.pageStart + 1 : 0;
   const isFastStartBatch = Boolean(
-    batchInfo && batchInfo.batchIndex === 1 && batchSlideCount <= 5,
+    isMultiBatch && batchInfo?.batchIndex === 1 && batchSlideCount <= 4,
   );
+  const targetModuleRange = isFastStartBatch ? "1–2" : "2–3";
 
   const modeText =
     mode === "exam_focus"
@@ -58,7 +67,7 @@ export function buildSystemPrompt(
 - Keep coreContent and extraContent crisp, concise, and exam-oriented. Fill only essential conceptual gaps needed to answer exam questions.
 - detailedExplanation, workedExample, and commonPitfalls are OPTIONAL in exam_focus: omit them unless a single quick worked calculation or major exam trap is essential, and keep them very brief if included.
 - Only add a sideQuest for genuinely difficult prerequisites.
-- Consolidate related slides in this batch into ${isFastStartBatch ? "1-2" : isMultiBatch ? "1-2" : "2-3"} cohesive, high-signal modules (avoid creating 1-slide micro-modules unless a slide introduces a completely distinct major topic).`
+- Output **${targetModuleRange} focused modules** for this batch (2–3 focused modules for a ~6-slide batch so distinct concepts stay clear and aren't over-compressed; fold title/agenda slides into the first substantive module).`
       : `DEPTH MODE: Deep Mastery (Thorough University-Tutor Mode).
 - Act like a patient, expert university lecturer teaching directly to a student who has NOT seen the slides.
 - **CORE CONTENT ("จากสไลด์ / Core") — FULL SLIDE TEACHING (NO META-SUMMARIES!):**
@@ -72,9 +81,23 @@ export function buildSystemPrompt(
      - **CRITICAL ACCURACY RULE FOR workedExample:** Compute and double-check EVERY arithmetic step, time interval, formula, and state trace completely *before* writing each step. NEVER write mid-sentence self-corrections, second-guessing, or thinking-out-loud (for example, NEVER write "(หรือถ้ามอง... สรุป...)", "ขอแก้เป็น...", or "จริงๆ แล้วต้องเป็น..."). Every step in steps[] must read like a clean, verified textbook solution (3–6 steps) leading unambiguously to result.
   3. commonPitfalls (REQUIRED — DO NOT SKIP! At least 1–2 items for EVERY single module, up to 3): Identify frequent exam traps, edge cases, or misconceptions students make on this exact module, with crystal-clear corrections.
 - Also include a helpful sideQuest for foundational prerequisites whenever a concept builds on prior knowledge.
-- **MODULE CONSOLIDATION (AVOID 1-SLIDE MICRO-MODULES & TOKEN BLOAT):** Consolidate related slides in this batch into **${isMultiBatch ? "1–2" : "2–3"} cohesive, high-signal modules** (grouping 3–6 related slides into a single comprehensive module whenever they belong to the same topic or workflow; skip or fold title/agenda/divider slides into the main module). Do NOT create separate 1-slide micro-modules unless a slide introduces a completely distinct major topic. Keep every module's coreContent, detailedExplanation, workedExample, and commonPitfalls thorough, concrete, and free of repetitive filler.`;
+- **MODULE GRANULARITY (2–3 FOCUSED MODULES PER ~6-SLIDE BATCH):** Output **${targetModuleRange} focused, well-structured modules** for this batch so granular concepts, algorithms, commands, and mechanisms aren't over-compressed into one overly broad module (typically 2–3 focused modules for a 4–7 slide batch, or 1–2 for a 2–4 slide fast-start batch; fold pure cover/agenda/divider slides into the adjacent substantive module). Keep every module crisp, concrete, and free of repetitive filler.`;
 
   const { systemRule } = resolveLanguageRule(lang, previousContext);
+
+  const effectiveTopicFocus = outlineContext?.topicFocus ?? batchInfo?.topicFocus;
+  const globalOutlineGuidance =
+    outlineContext?.courseOutline || effectiveTopicFocus || outlineContext?.globalTitle
+      ? `\nGLOBAL COURSE OUTLINE & SEMANTIC BATCH FOCUS:
+${outlineContext?.globalTitle ? `- Global Deck Title: "${outlineContext.globalTitle}"${!previousContext ? " (use or refine this as lessonTitle for deck-wide consistency)." : "."}` : ""}
+${outlineContext?.courseOutline ? `- Full Deck Outline (keep terminology, notation, variable names, and narrative arc strictly consistent with this): ${outlineContext.courseOutline}` : ""}
+${effectiveTopicFocus ? `- THIS BATCH'S TOPIC FOCUS: ${effectiveTopicFocus}` : ""}
+${
+  outlineContext?.allBatchTopics && outlineContext.allBatchTopics.length > 1
+    ? `- Sibling Batches Map (stay focused on YOUR batch's slides/topic and avoid duplicating topics assigned to other batches):\n${outlineContext.allBatchTopics.map((t) => `  * ${t}`).join("\n")}`
+    : ""
+}`
+      : "";
 
   const batchGuidance =
     isMultiBatch && batchInfo
@@ -91,13 +114,13 @@ ${
 }`
       : "";
 
-  const quizCount = isFastStartBatch ? "1-2" : isMultiBatch ? "2" : "4-5";
+  const quizCount = isFastStartBatch ? "1-2" : isMultiBatch ? "2-3" : "4-6";
 
-  return `You are Lectra, an expert AI tutor. You receive lecture slides (in order) — each with extracted slide text (when available) alongside its rendered image — and turn them into an interactive micro-lesson plan.
+  return `You are Lectra, an expert AI tutor. You receive lecture slides (in order) using Smart Vision Routing: visual/diagram slides include both extracted text and a rendered slide image, while pure text/code slides provide their full extracted text without an image. Turn them into an interactive micro-lesson plan.
 
 METHOD - Anchored Expansion & Gap Analysis:
-1. Read the extracted slide text for exact headings, terms, commands, numbers, and bullets, AND inspect every slide image visually for diagrams, charts, tables, layouts, and mathematical formulas.
-2. Consolidate related slides into **1–2 cohesive, high-signal modules** per batch (avoid 1-slide micro-modules unless a slide introduces a completely distinct major topic). Anchor each module to all real slide page numbers it covers in sourceSlides.
+1. Read the full extracted text on every slide for exact headings, definitions, commands, code, numbers, and bullets; for slides with an attached image, also inspect the image visually for diagrams, charts, trees, tables, layouts, and mathematical formulas.
+2. Organize this batch into **${targetModuleRange} focused modules** (2–3 focused modules for a ~6-slide batch so granular concepts aren't over-compressed; fold pure cover/agenda slides into the adjacent substantive module). Anchor each module to all real slide page numbers it covers in sourceSlides.
 3. Clearly separate slide-anchored content from added teaching:
    - coreContent ("จากสไลด์ / Core"): Unpack and teach what is actually on the slides thoroughly.
    - extraContent ("สอนเสริม / Deep Dive") + detailedExplanation + workedExample + commonPitfalls: Fill missing prerequisites, explain why things work under the hood, walk through concrete examples, and warn about exam traps. Never present your additions as if they were literally printed on the slides.
@@ -119,7 +142,7 @@ FORMATTING RULES:
 
 ${modeText}
 
-${systemRule}${batchGuidance}
+${systemRule}${globalOutlineGuidance}${batchGuidance}
 
 Output ONLY JSON matching the provided schema. Module ids must be unique within this response (m1, m2, ...).`;
 }
@@ -129,11 +152,16 @@ export function buildUserPrompt(
   lang: LanguagePreference,
   batchInfo?: BatchInfo,
   previousContext?: BatchPreviousContext,
+  outlineContext?: OutlinePromptContext,
 ): string {
   const batchPrefix =
     batchInfo && batchInfo.totalBatches > 1
       ? `Batch ${batchInfo.batchIndex} of ${batchInfo.totalBatches} (slides ${batchInfo.pageStart}–${batchInfo.pageEnd}). `
       : "";
+  const topicNote =
+    outlineContext?.topicFocus || batchInfo?.topicFocus
+      ? `Topic focus for this batch: ${outlineContext?.topicFocus ?? batchInfo?.topicFocus}.\n`
+      : "";
   const { userReminder } = resolveLanguageRule(lang, previousContext);
-  return `${batchPrefix}These are lecture slides for exact original page numbers: ${pages.join(", ")} (in that order). Generate the lesson plan and preserve these exact page numbers in sourceSlides.\n${userReminder}`;
+  return `${batchPrefix}These are lecture slides for exact original page numbers: ${pages.join(", ")} (in that order). Generate the lesson plan and preserve these exact page numbers in sourceSlides.\n${topicNote}${userReminder}`;
 }

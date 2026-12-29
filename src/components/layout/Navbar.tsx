@@ -1,11 +1,16 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   BookOpenCheck,
+  ChevronDown,
+  Download,
   Eraser,
+  FileText,
   FlaskConical,
   GraduationCap,
+  Layers,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,6 +35,8 @@ export function Navbar({
   focusMode,
   onToggleFocusMode,
   onPrint,
+  onExportMarkdown,
+  onExportAnki,
   onClear,
 }: {
   mode?: LearningMode;
@@ -41,11 +48,37 @@ export function Navbar({
   focusMode?: boolean;
   onToggleFocusMode?: () => void;
   onPrint?: () => void;
+  onExportMarkdown?: () => void;
+  onExportAnki?: () => void;
   onClear?: () => void;
 }) {
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setExportOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [exportOpen]);
+
   const sizeIdx = fontSize ? STUDY_FONT_SIZES.indexOf(fontSize) : -1;
   const canDecrease = sizeIdx > 0;
   const canIncrease = sizeIdx >= 0 && sizeIdx < STUDY_FONT_SIZES.length - 1;
+  const hasExport = Boolean(onExportMarkdown || onExportAnki);
 
   return (
     <header
@@ -211,6 +244,99 @@ export function Navbar({
             <Printer size={13} />
             <span className="hidden lg:inline">Print / PDF</span>
           </button>
+        )}
+
+        {hasExport && (
+          <div ref={exportMenuRef} className="lectra-no-print relative print:hidden">
+            <button
+              type="button"
+              onClick={() => setExportOpen((prev) => !prev)}
+              aria-expanded={exportOpen}
+              aria-haspopup="menu"
+              title="Export study sheet or Anki flashcards"
+              aria-label="Export study sheet or Anki flashcards"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-control)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+              style={{ boxShadow: "var(--shadow-control)" }}
+            >
+              <Download size={13} />
+              <span className="hidden lg:inline">Export</span>
+              <ChevronDown
+                size={12}
+                className={`transition-transform duration-150 ${exportOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+
+            {exportOpen && (
+              <div
+                role="menu"
+                aria-label="Export options"
+                className="lectra-card absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border border-[var(--border-card)] p-1.5"
+                style={{ boxShadow: "0 14px 36px -10px rgba(26, 26, 25, 0.22)" }}
+              >
+                {onExportMarkdown && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportOpen(false);
+                      onExportMarkdown();
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--bg-control-hover)]"
+                  >
+                    <span
+                      className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
+                      style={{
+                        borderColor: "var(--accent-border)",
+                        backgroundColor: "var(--accent-soft)",
+                        color: "var(--accent)",
+                      }}
+                    >
+                      <FileText size={14} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-[var(--text-primary)]">
+                        Export Markdown (.md)
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
+                        Notion / Obsidian study sheet
+                      </span>
+                    </span>
+                  </button>
+                )}
+
+                {onExportAnki && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportOpen(false);
+                      onExportAnki();
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--bg-control-hover)]"
+                  >
+                    <span
+                      className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
+                      style={{
+                        borderColor: "var(--info-border)",
+                        backgroundColor: "var(--info-soft)",
+                        color: "var(--info)",
+                      }}
+                    >
+                      <Layers size={14} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-[var(--text-primary)]">
+                        Export Anki Deck (.csv)
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-[var(--text-muted)]">
+                        UTF-8 flashcards (Quiz + Pitfalls)
+                      </span>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         {onClear && (

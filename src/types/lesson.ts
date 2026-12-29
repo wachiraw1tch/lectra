@@ -52,10 +52,19 @@ export interface InteractiveDiagramVisualSpec {
   }[];
 }
 
+export interface TextSummaryVisualSpec {
+  type: "text_summary";
+  title: string;
+  subtitle: string;
+  summary: string;
+  highlights: string[];
+}
+
 export type VisualSpec =
   | StepFlowVisualSpec
   | CompareMatrixVisualSpec
-  | InteractiveDiagramVisualSpec;
+  | InteractiveDiagramVisualSpec
+  | TextSummaryVisualSpec;
 
 export interface WorkedExample {
   title: string;
@@ -125,6 +134,15 @@ export interface QuizAnswerState {
   correct: boolean;
 }
 
+export interface QuestionQuizStats {
+  questionId: string;
+  attempts: number;
+  wrongCount: number;
+  lastWrongAt: number | null;
+  consecutiveCorrectSinceWrong?: number;
+  mastered?: boolean;
+}
+
 export type WorkspaceView = "study" | "quiz";
 
 export interface StoredWorkspaceState {
@@ -135,6 +153,8 @@ export interface StoredWorkspaceState {
   completedModuleIds: string[];
   quizAnswers: Record<string, QuizAnswerState>;
   quizFinished: boolean;
+  quizStats?: Record<string, QuestionQuizStats>;
+  telemetry?: LessonPipelineTelemetry;
 }
 
 export interface ApiErrorBody {
@@ -154,6 +174,74 @@ export interface BatchInfo {
   totalBatches: number;
   pageStart: number;
   pageEnd: number;
+  topicFocus?: string;
+}
+
+export interface SlideVisionTelemetry {
+  visionSlidesCount: number;
+  textOnlySlidesCount: number;
+}
+
+export interface SlideOutlineInput {
+  page: number;
+  snippet: string;
+  hasVisuals: boolean;
+}
+
+export interface PlannedBatchSpec {
+  startSlide: number;
+  endSlide: number;
+  topicFocus: string;
+}
+
+export interface BatchExecutionTelemetry {
+  usedModel: string;
+  latencyMs: number;
+  fallbackCount: number;
+  retryCount: number;
+  healedIssuesCount: number;
+  visionSlidesCount: number;
+  textOnlySlidesCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  tokensEstimated?: boolean;
+  estimatedCostUsd: number;
+}
+
+export interface OutlineExecutionTelemetry {
+  usedModel: string;
+  latencyMs: number;
+  fallbackCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+}
+
+export interface LessonPipelineTelemetry {
+  totalLatencyMs: number;
+  timeToFirstBatchMs: number;
+  outlineLatencyMs?: number;
+  modelsUsed: Record<string, number>;
+  fallbackCount: number;
+  retryCount: number;
+  healedIssuesCount: number;
+  visionSlidesCount: number;
+  textOnlySlidesCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  estimatedCostThb: number;
+  cacheHit: boolean;
+  completedBatches?: number;
+  totalBatches?: number;
+}
+
+export interface SemanticOutlineResponse {
+  globalTitle: string;
+  courseOutline: string;
+  batches: PlannedBatchSpec[];
+  usedModel?: string;
+  outlineTelemetry?: OutlineExecutionTelemetry;
 }
 
 export interface BackgroundBatchStatus {

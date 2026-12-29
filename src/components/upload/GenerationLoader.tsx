@@ -13,7 +13,7 @@ const STAGES = [
 ];
 
 export interface GenerationStatus {
-  phase: "rendering" | "analyzing";
+  phase: "planning" | "rendering" | "analyzing";
   batchIndex: number;
   totalBatches: number;
   pageStart: number;
@@ -21,6 +21,8 @@ export interface GenerationStatus {
   renderCurrent?: number;
   renderTotal?: number;
   completedBatches: number;
+  visionSlidesCount?: number;
+  textOnlySlidesCount?: number;
 }
 
 export function GenerationLoader({
@@ -77,7 +79,13 @@ export function GenerationLoader({
     95,
     Math.max(
       4,
-      Math.round((status.phase === "rendering" ? renderRatio * 0.2 : 0.2 + simFraction * 0.8) * 100),
+      Math.round(
+        (status.phase === "planning"
+          ? 0.08
+          : status.phase === "rendering"
+            ? 0.1 + renderRatio * 0.14
+            : 0.24 + simFraction * 0.76) * 100,
+      ),
     ),
   );
 
@@ -86,12 +94,16 @@ export function GenerationLoader({
       ? `slide ${status.pageStart}`
       : `slides ${status.pageStart}–${status.pageEnd}`;
   const batchSuffix =
-    status.totalBatches > 1 ? ` · Batch ${status.batchIndex} of ${status.totalBatches}` : "";
+    status.phase !== "planning" && status.totalBatches > 1
+      ? ` · Batch ${status.batchIndex} of ${status.totalBatches}`
+      : "";
 
   const headline =
-    status.phase === "rendering"
-      ? `Rendering ${rangeText}`
-      : `Building lesson for ${rangeText}`;
+    status.phase === "planning"
+      ? `Mapping topics across ${rangeText}`
+      : status.phase === "rendering"
+        ? `Rendering ${rangeText}`
+        : `Building lesson for ${rangeText}`;
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col items-center px-5 py-16 md:py-24">
@@ -123,22 +135,37 @@ export function GenerationLoader({
           className="text-xs font-semibold uppercase tracking-[0.14em]"
           style={{ color: "var(--accent-ink)" }}
         >
-          {status.phase === "rendering" ? "Preparing slides" : "AI Tutor Engine"}
+          {status.phase === "planning"
+            ? "Pass 0 · Semantic Outline"
+            : status.phase === "rendering"
+              ? "Preparing slides"
+              : "AI Tutor Engine"}
           {batchSuffix}
         </div>
         <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           {headline}
         </h2>
 
+        {status.visionSlidesCount !== undefined && status.textOnlySlidesCount !== undefined && (
+          <div className="mt-3 flex justify-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-pill-muted)] px-3 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+              Smart Vision: {status.visionSlidesCount} visual · {status.textOnlySlidesCount}{" "}
+              text-only
+            </span>
+          </div>
+        )}
+
         {/* Progress Bar */}
         <div className="mt-6 space-y-2 text-left">
           <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
             <span className="truncate">
-              {status.phase === "rendering"
-                ? status.renderTotal
-                  ? `Rendering slide ${status.renderCurrent ?? 1} of ${status.renderTotal}`
-                  : "Extracting text & images…"
-                : STAGES[stage]}
+              {status.phase === "planning"
+                ? "Scanning slide text & visuals, planning topic boundaries…"
+                : status.phase === "rendering"
+                  ? status.renderTotal
+                    ? `Rendering slide ${status.renderCurrent ?? 1} of ${status.renderTotal}`
+                    : "Extracting text & images…"
+                  : STAGES[stage]}
             </span>
             <span className="flex shrink-0 items-center gap-2 font-mono">
               <span className="text-[var(--text-muted)]">{elapsedSec}s</span>

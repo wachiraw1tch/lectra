@@ -1,7 +1,9 @@
 import type {
   LanguagePreference,
   LearningMode,
+  LessonPipelineTelemetry,
   LessonPlan,
+  QuestionQuizStats,
   QuizAnswerState,
 } from "@/types/lesson";
 
@@ -29,6 +31,86 @@ export interface LibraryLessonRecord {
   activeModuleIndex?: number;
   quizAnswers?: Record<string, QuizAnswerState>;
   quizFinished?: boolean;
+  quizStats?: Record<string, QuestionQuizStats>;
+  telemetry?: LessonPipelineTelemetry;
+}
+
+/** Returns true if a question is currently an active weak spot needing targeted review. */
+export function isQuestionWeakSpot(
+  stat: QuestionQuizStats | undefined,
+  latestAnswer?: QuizAnswerState,
+): boolean {
+  if (stat) {
+    return (
+      stat.wrongCount > 0 &&
+      !stat.mastered &&
+      (stat.consecutiveCorrectSinceWrong ?? 0) < 2
+    );
+  }
+  return Boolean(latestAnswer && !latestAnswer.correct);
+}
+
+/** Updates per-question attempt history; clears a weak spot after 2 consecutive correct answers. */
+export function recordQuestionAttempt(
+  prevMap: Record<string, QuestionQuizStats> | undefined,
+  questionId: string,
+  correct: boolean,
+): Record<string, QuestionQuizStats> {
+  const prev = prevMap?.[questionId];
+  const attempts = (prev?.attempts ?? 0) + 1;
+
+  if (!correct) {
+    return {
+      ...(prevMap ?? {}),
+      [questionId]: {
+        questionId,
+        attempts,
+        wrongCount: (prev?.wrongCount ?? 0) + 1,
+        lastWrongAt: Date.now(),
+        consecutiveCorrectSinceWrong: 0,
+        mastered: false,
+      },
+    };
+  }
+
+  const wrongCount = prev?.wrongCount ?? 0;
+  const lastWrongAt = prev?.lastWrongAt ?? null;
+  const wasWeak = wrongCount > 0 && !prev?.mastered;
+  const nextStreak = wasWeak
+    ? (prev?.consecutiveCorrectSinceWrong ?? 0) + 1
+    : (prev?.consecutiveCorrectSinceWrong ?? 0);
+  const mastered = wasWeak ? nextStreak >= 2 : Boolean(prev?.mastered);
+
+  return {
+    ...(prevMap ?? {}),
+    [questionId]: {
+      questionId,
+      attempts,
+      wrongCount,
+      lastWrongAt,
+      consecutiveCorrectSinceWrong: nextStreak,
+      mastered,
+    },
+  };
+}
+
+/** Manually marks a weak-spot question as mastered so it clears from the drill list immediately. */
+export function markQuestionAsMastered(
+  prevMap: Record<string, QuestionQuizStats> | undefined,
+  questionId: string,
+): Record<string, QuestionQuizStats> {
+  const prev = prevMap?.[questionId];
+  return {
+    ...(prevMap ?? {}),
+    [questionId]: {
+      questionId,
+      attempts: prev?.attempts ?? 1,
+      wrongCount: prev?.wrongCount ?? 1,
+      lastWrongAt: prev?.lastWrongAt ?? Date.now(),
+      consecutiveCorrectSinceWrong: 2,
+      mastered: true,
+    },
+  };
 }
 
 const DB_NAME = "lectra-library-v1";

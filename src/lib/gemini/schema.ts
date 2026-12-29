@@ -235,24 +235,20 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
 
   if (v.type === "step_flow") {
     const sf = (v.stepFlow ?? {}) as Rec;
-    const nodes = a(sf.nodes).map((n, i) => ({
-      id: s(n.id, `n${i}`),
-      label: s(n.label, `Node ${i + 1}`),
+    const nodes = a(sf.nodes).map((n) => ({
+      id: s(n.id),
+      label: s(n.label),
       role: s(n.role),
       icon: s(n.icon) || undefined,
     }));
-    const ids = new Set(nodes.map((n) => n.id));
-    const steps = a(sf.steps)
-      .filter((st) => ids.has(s(st.activeNodeId)))
-      .map((st, i) => ({
-        stepNumber: i + 1,
-        activeNodeId: s(st.activeNodeId),
-        targetNodeId: ids.has(s(st.targetNodeId)) ? s(st.targetNodeId) : undefined,
-        packetLabel: s(st.packetLabel) || undefined,
-        title: s(st.title, `Step ${i + 1}`),
-        description: s(st.description),
-      }));
-    if (nodes.length < 1 || steps.length < 1) return null;
+    const steps = a(sf.steps).map((st, i) => ({
+      stepNumber: typeof st.stepNumber === "number" ? st.stepNumber : i + 1,
+      activeNodeId: s(st.activeNodeId),
+      targetNodeId: s(st.targetNodeId) || undefined,
+      packetLabel: s(st.packetLabel) || undefined,
+      title: s(st.title),
+      description: s(st.description),
+    }));
     return { type: "step_flow", title, subtitle, nodes, steps };
   }
 
@@ -262,19 +258,18 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
     const r = (cm.rightItem ?? {}) as Rec;
     const dimensions = a(cm.dimensions).map((d, i) => ({
       id: s(d.id, `d${i}`),
-      label: s(d.label, `Dimension ${i + 1}`),
+      label: s(d.label),
       leftValue: s(d.leftValue),
       rightValue: s(d.rightValue),
       tradeoffNote: s(d.tradeoffNote),
       winner: (["left", "right", "tie"] as const).find((w) => w === d.winner),
     }));
-    if (dimensions.length < 1) return null;
     return {
       type: "compare_matrix",
       title,
       subtitle,
-      leftItem: { name: s(l.name, "A"), tagline: s(l.tagline), accent: pickAccent(l.accent, "indigo") },
-      rightItem: { name: s(r.name, "B"), tagline: s(r.tagline), accent: pickAccent(r.accent, "amber") },
+      leftItem: { name: s(l.name), tagline: s(l.tagline), accent: pickAccent(l.accent, "indigo") },
+      rightItem: { name: s(r.name), tagline: s(r.tagline), accent: pickAccent(r.accent, "amber") },
       dimensions,
     };
   }
@@ -282,18 +277,17 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
   if (v.type === "interactive_diagram") {
     const dg = (v.interactiveDiagram ?? {}) as Rec;
     const raw = a(dg.nodes);
-    const ids = new Set(raw.map((n, i) => s(n.id, `n${i}`)));
-    const nodes = raw.map((n, i) => ({
-      id: s(n.id, `n${i}`),
-      label: s(n.label, `Node ${i + 1}`),
+    const nodes = raw.map((n) => ({
+      id: s(n.id),
+      label: s(n.label),
       layer: (["top", "middle", "bottom"] as const).find((l) => l === n.layer) ?? "middle",
       summary: s(n.summary),
       detail: s(n.detail),
-      connectsTo: a(n.connectsTo)
-        .filter((c) => ids.has(s(c.targetId)) && s(c.targetId) !== s(n.id))
-        .map((c) => ({ targetId: s(c.targetId), relationLabel: s(c.relationLabel) })),
+      connectsTo: a(n.connectsTo).map((c) => ({
+        targetId: s(c.targetId),
+        relationLabel: s(c.relationLabel),
+      })),
     }));
-    if (nodes.length < 1) return null;
     const sanitizeLayerLabel = (val: unknown): string => {
       const raw = s(val).trim();
       if (!raw || raw.length > 60) return "";
@@ -319,22 +313,26 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
 }
 
 function normalizeQuiz(q: Rec, moduleIds: Set<string>, fallbackModule: string, i: number): QuizQuestion | null {
-  const moduleId = moduleIds.has(s(q.moduleId)) ? s(q.moduleId) : fallbackModule;
+  const rawModuleId = s(q.moduleId);
+  const moduleId = rawModuleId && moduleIds.has(rawModuleId) ? rawModuleId : rawModuleId || fallbackModule;
   const id = s(q.id, `q${i + 1}`);
   const prompt = s(q.prompt);
-  if (!prompt) return null;
 
   if (q.type === "multiple_choice") {
-    const options = a(q.options).map((o, k) => ({ id: s(o.id, `o${k}`), text: s(o.text), explanation: s(o.explanation) }));
-    const correctOptionId = s(q.correctOptionId);
-    if (options.length < 2 || !options.some((o) => o.id === correctOptionId)) return null;
+    const options = a(q.options).map((o, k) => ({
+      id: s(o.id, `o${k + 1}`),
+      text: s(o.text),
+      explanation: s(o.explanation),
+    }));
+    const correctOptionId =
+      typeof q.correctOptionId === "number"
+        ? String(q.correctOptionId)
+        : s(q.correctOptionId);
     return { id, moduleId, type: "multiple_choice", prompt, options, correctOptionId };
   }
   if (q.type === "sequence_order") {
-    const items = a(q.items).map((it, k) => ({ id: s(it.id, `i${k}`), label: s(it.label) }));
-    const ids = items.map((it) => it.id);
-    const order = (Array.isArray(q.correctOrder) ? (q.correctOrder as unknown[]).map(String) : []).filter((x) => ids.includes(x));
-    if (items.length < 2 || order.length !== items.length || new Set(order).size !== items.length) return null;
+    const items = a(q.items).map((it, k) => ({ id: s(it.id, `i${k + 1}`), label: s(it.label) }));
+    const order = Array.isArray(q.correctOrder) ? (q.correctOrder as unknown[]).map(String) : [];
     return { id, moduleId, type: "sequence_order", prompt, items, correctOrder: order, explanation: s(q.explanation) };
   }
   return null;
@@ -345,10 +343,17 @@ export function normalizeGeminiLesson(rawJson: unknown, mode: LearningMode): Les
   const modules: LessonModule[] = [];
 
   parsed.modules.forEach((m: Rec, i: number) => {
-    const visual = normalizeVisual(m.visual as Rec | undefined);
-    if (!visual) return;
     const core = (m.coreContent ?? {}) as Rec;
     const extra = (m.extraContent ?? {}) as Rec;
+    const visual =
+      normalizeVisual(m.visual as Rec | undefined) ??
+      ({
+        type: "step_flow",
+        title: s(m.title, `Module ${i + 1}`),
+        subtitle: "",
+        nodes: [],
+        steps: [],
+      } satisfies VisualSpec);
     const sq = m.sideQuest as Rec | undefined;
     const we = m.workedExample as Rec | undefined;
     const slides = (Array.isArray(m.sourceSlides) ? m.sourceSlides : []).filter((x): x is number => typeof x === "number");

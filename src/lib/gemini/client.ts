@@ -1,12 +1,19 @@
-import { GoogleGenAI, ThinkingLevel, type ThinkingConfig } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type, type ThinkingConfig } from "@google/genai";
 import type {
+  BatchExecutionTelemetry,
   BatchInfo,
   BatchPreviousContext,
   LanguagePreference,
   LearningMode,
   LessonPlan,
+  OutlineExecutionTelemetry,
+  PlannedBatchSpec,
+  SemanticOutlineResponse,
+  SlideOutlineInput,
+  SlideVisionTelemetry,
 } from "@/types/lesson";
-import { buildSystemPrompt, buildUserPrompt } from "./prompt";
+import { validateAndHealLesson } from "@/lib/validation/lessonValidator";
+import { buildSystemPrompt, buildUserPrompt, type OutlinePromptContext } from "./prompt";
 import { getGeminiResponseSchema, normalizeGeminiLesson } from "./schema";
 
 export class GeminiApiError extends Error {
@@ -23,7 +30,9 @@ export class GeminiApiError extends Error {
 
 export interface SlideInput {
   page: number;
-  base64: string;
+  hasVisuals?: boolean;
+  imageBase64?: string;
+  base64?: string;
   mimeType?: string;
   extractedText?: string;
 }
@@ -31,12 +40,39 @@ export interface SlideInput {
 export interface GenerateLessonOptions {
   previousContext?: BatchPreviousContext;
   batchInfo?: BatchInfo;
+  courseOutline?: string;
+  globalTitle?: string;
+  topicFocus?: string;
+  allBatchTopics?: string[];
+  telemetry?: SlideVisionTelemetry;
   signal?: AbortSignal;
 }
 
 export interface GenerateLessonResult {
   lesson: LessonPlan;
   usedModel: string;
+  telemetry: SlideVisionTelemetry;
+  batchTelemetry: BatchExecutionTelemetry;
+}
+
+export const USD_TO_THB = 34.5;
+
+export function estimateGeminiCostUsd(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+): number {
+  const m = model.toLowerCase();
+  let inputPerMillion = 0.3;
+  let outputPerMillion = 2.5;
+  if (m.includes("flash-lite") || m.includes("lite")) {
+    inputPerMillion = 0.1;
+    outputPerMillion = 0.4;
+  } else if (m.includes("pro")) {
+    inputPerMillion = 1.25;
+    outputPerMillion = 10.0;
+  }
+  return (inputTokens * inputPerMillion + outputTokens * outputPerMillion) / 1_000_000;
 }
 
 const DEFAULT_MODEL_CHAIN = [
@@ -407,6 +443,8 @@ interface StreamAttemptResult {
   text: string;
   finishReason?: string;
   ttftMs: number | null;
+  promptTokens?: number;
+  outputTokens?: number;
 }
 
 /**
@@ -474,6 +512,8 @@ async function streamGenerateJson(
 
     let fullText = "";
     let finishReason: string | undefined;
+    let promptTokens: number | undefined;
+    let outputTokens: number | undefined;
     let lastRepetitionCheckLen = 0;
 
     for await (const chunk of stream) {
@@ -501,10 +541,18 @@ async function streamGenerateJson(
       }
       const chunkFinish = chunk.candidates?.[0]?.finishReason;
       if (chunkFinish) finishReason = chunkFinish;
+
+      const usage = chunk.usageMetadata;
+      if (usage) {
+        if (typeof usage.promptTokenCount === "number") promptTokens = usage.promptTokenCount;
+        const cand = typeof usage.candidatesTokenCount === "number" ? usage.candidatesTokenCount : 0;
+        const thoughts = typeof usage.thoughtsTokenCount === "number" ? usage.thoughtsTokenCount : 0;
+        if (cand > 0 || thoughts > 0) outputTokens = cand + thoughts;
+      }
     }
 
     clearAllTimers();
-    return { text: fullText, finishReason, ttftMs };
+    return { text: fullText, finishReason, ttftMs, promptTokens, outputTokens };
   } catch (err) {
     clearAllTimers();
     if (watchdogReason && !isClientCancelled(clientSignal)) {
@@ -533,7 +581,16 @@ export async function generateLessonFromSlides(
     );
   }
 
-  const { previousContext, batchInfo, signal } = options;
+  const {
+    previousContext,
+    batchInfo,
+    courseOutline,
+    globalTitle,
+    topicFocus,
+    allBatchTopics,
+    telemetry,
+    signal,
+  } = options;
   const configuredChain = buildConfiguredModelChain();
   const { activeChain: initialChain, skipped } = selectActiveModelChain(configuredChain);
   const totalTimeoutMs =
@@ -542,35 +599,72 @@ export async function generateLessonFromSlides(
   const batchTag = batchInfo
     ? `batch ${batchInfo.batchIndex}/${batchInfo.totalBatches} (pages ${batchInfo.pageStart}-${batchInfo.pageEnd})`
     : `pages ${pageList[0]}-${pageList[pageList.length - 1]}`;
-  const slidesWithText = slides.filter((sl) => Boolean(sl.extractedText?.trim())).length;
+  const visionSlidesCount =
+    telemetry?.visionSlidesCount ?? slides.filter((sl) => Boolean(sl.imageBase64 || sl.base64)).length;
+  const textOnlySlidesCount =
+    telemetry?.textOnlySlidesCount ?? slides.length - visionSlidesCount;
+  const resolvedTelemetry: SlideVisionTelemetry = { visionSlidesCount, textOnlySlidesCount };
+
+  const outlineContext: OutlinePromptContext | undefined =
+    courseOutline || globalTitle || topicFocus || batchInfo?.topicFocus || allBatchTopics?.length
+      ? {
+          globalTitle,
+          courseOutline,
+          topicFocus: topicFocus ?? batchInfo?.topicFocus,
+          allBatchTopics,
+        }
+      : undefined;
 
   const skippedNote =
     skipped.length > 0
       ? ` | skipped (cooldown): [${skipped.map((s) => `${s.model} (${s.reason} ${s.remainingSec}s)`).join(", ")}]`
       : "";
+  const focusNote = outlineContext?.topicFocus
+    ? ` | focus="${outlineContext.topicFocus.slice(0, 60)}"`
+    : "";
   console.info(
-    `[Lectra AI] Generating ${batchTag} (${slides.length} slides, ${slidesWithText} with text, mode=${mode}) | chain: [${initialChain.join(" -> ")}]${skippedNote}`,
+    `[Lectra AI] Generating ${batchTag} (${slides.length} slides: ${visionSlidesCount} vision, ${textOnlySlidesCount} text-only, mode=${mode})${focusNote} | chain: [${initialChain.join(" -> ")}]${skippedNote}`,
   );
 
   const ai = new GoogleGenAI({ apiKey });
   const parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [
-    { text: buildUserPrompt(pageList, languagePref, batchInfo, previousContext) },
+    { text: buildUserPrompt(pageList, languagePref, batchInfo, previousContext, outlineContext) },
   ];
   for (const sl of slides) {
     const cleanText = sl.extractedText?.trim();
-    parts.push({
-      text: cleanText
-        ? `Slide ${sl.page} (extracted text):\n${cleanText}`
-        : `Slide ${sl.page} (image only):`,
-    });
-    parts.push({ inlineData: { mimeType: sl.mimeType || "image/jpeg", data: sl.base64 } });
+    const imgData = sl.imageBase64 ?? sl.base64;
+    if (imgData) {
+      parts.push({
+        text: cleanText
+          ? `Slide ${sl.page} (extracted text + visual image attached):\n${cleanText}`
+          : `Slide ${sl.page} (visual/scanned slide — inspect image):`,
+      });
+      parts.push({ inlineData: { mimeType: sl.mimeType || "image/jpeg", data: imgData } });
+    } else {
+      parts.push({
+        text: `Slide ${sl.page} (text-only slide — full content):\n${cleanText || "(empty slide)"}`,
+      });
+    }
   }
-  const systemInstruction = buildSystemPrompt(mode, languagePref, batchInfo, previousContext);
+  const systemInstruction = buildSystemPrompt(
+    mode,
+    languagePref,
+    batchInfo,
+    previousContext,
+    outlineContext,
+  );
   const responseSchema = getGeminiResponseSchema(mode);
 
+  const pipelineCallStart = Date.now();
   const attemptedModels: string[] = [];
   const retryableModels: string[] = []; // Fast models that failed with transient 503 (eligible for 1 quick Round 2 retry)
+  let fallbackCount = 0;
+  let retryCount = 0;
   let lastError: unknown;
+
+  const promptChars =
+    systemInstruction.length +
+    parts.reduce((acc, p) => acc + ("text" in p ? p.text.length : 0), 0);
 
   const tryModelOnce = async (
     model: string,
@@ -595,7 +689,7 @@ export async function generateLessonFromSlides(
           }, ttft=${TTFT_TIMEOUT_MS / 1000}s, total=${totalTimeoutMs / 1000}s)`,
         );
 
-        const { text, finishReason, ttftMs } = await streamGenerateJson(
+        const { text, finishReason, ttftMs, promptTokens, outputTokens } = await streamGenerateJson(
           ai,
           model,
           parts,
@@ -620,13 +714,44 @@ export async function generateLessonFromSlides(
           );
         }
 
-        const lesson = normalizeGeminiLesson(JSON.parse(text), mode);
+        const rawLesson = normalizeGeminiLesson(JSON.parse(text), mode);
+        const { lesson, healedIssuesCount } = validateAndHealLesson(rawLesson);
         modelCooldownUntil.delete(model);
-        const ttftLabel = ttftMs !== null ? `ttft=${(ttftMs / 1000).toFixed(1)}s, ` : "";
-        console.info(
-          `[Lectra AI] Completed in ${formatElapsed(attemptStart)} (${ttftLabel}chars=${text.length}) with ${model} (${batchTag} | modules=${lesson.modules.length} quizzes=${lesson.quizzes.length})`,
+
+        const tokensEstimated = promptTokens === undefined || outputTokens === undefined;
+        const resolvedInputTokens =
+          promptTokens ?? Math.ceil(promptChars / 3.6) + visionSlidesCount * 258;
+        const resolvedOutputTokens = outputTokens ?? Math.ceil(text.length / 3.2);
+        const estimatedCostUsd = estimateGeminiCostUsd(
+          model,
+          resolvedInputTokens,
+          resolvedOutputTokens,
         );
-        return { lesson, usedModel: model };
+        const latencyMs = Date.now() - pipelineCallStart;
+
+        const ttftLabel = ttftMs !== null ? `ttft=${(ttftMs / 1000).toFixed(1)}s, ` : "";
+        const healLabel = healedIssuesCount > 0 ? ` | healed=${healedIssuesCount}` : "";
+        console.info(
+          `[Lectra AI] Completed in ${formatElapsed(attemptStart)} (${ttftLabel}chars=${text.length}, tokens=${resolvedInputTokens}/${resolvedOutputTokens}) with ${model} (${batchTag} | modules=${lesson.modules.length} quizzes=${lesson.quizzes.length}${healLabel})`,
+        );
+        return {
+          lesson,
+          usedModel: model,
+          telemetry: resolvedTelemetry,
+          batchTelemetry: {
+            usedModel: model,
+            latencyMs,
+            fallbackCount,
+            retryCount,
+            healedIssuesCount,
+            visionSlidesCount,
+            textOnlySlidesCount,
+            inputTokens: resolvedInputTokens,
+            outputTokens: resolvedOutputTokens,
+            tokensEstimated,
+            estimatedCostUsd,
+          },
+        };
       } catch (err) {
         const elapsed = formatElapsed(attemptStart);
         lastError = err;
@@ -705,10 +830,14 @@ export async function generateLessonFromSlides(
     }
   };
 
-  // Round 1: Walk active healthy models once each (fast models answer in ~5–12s; hung models abort in 14s).
-  for (const model of initialChain) {
+  // Round 1: Walk active healthy models once each (fast models answer in ~5–12s; hung models abort in 16s).
+  for (let i = 0; i < initialChain.length; i++) {
+    const model = initialChain[i];
     const result = await tryModelOnce(model, "Round 1");
     if (result) return result;
+    if (i < initialChain.length - 1) {
+      fallbackCount += 1;
+    }
   }
 
   // Round 2: If fast models only failed from a brief 503 spike, wait 2s and give up to 2 of them one clean retry.
@@ -724,6 +853,7 @@ export async function generateLessonFromSlides(
       throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
     }
     for (const model of round2Targets) {
+      retryCount += 1;
       const result = await tryModelOnce(model, "Round 2");
       if (result) return result;
     }
@@ -733,4 +863,513 @@ export async function generateLessonFromSlides(
     `[Lectra AI] All active models failed for ${batchTag}: [${Array.from(new Set(attemptedModels)).join(" -> ")}]`,
   );
   throw mapError(lastError, attemptedModels);
+}
+
+// ============================================================================
+// Pass 0: Semantic Outline Planner & Contiguous Batch Validator
+// ============================================================================
+
+const OUTLINE_TOTAL_BUDGET_MS = 8_000;
+const OUTLINE_PER_ATTEMPT_MS = 5_500;
+
+/**
+ * Validates and repairs LLM-proposed semantic batches so they ALWAYS cover
+ * [startPage..endPage] contiguously with zero gaps or overlaps:
+ * - If total slides <= 4: single batch [startPage..endPage].
+ * - Batch 1: strictly 2–4 slides (fast Time-to-First-Lesson).
+ * - Batch 2+: 4–7 slides aligned to proposed topic boundaries.
+ * - Tail Merge: if the final batch has 1–2 slides, merge it into the preceding batch.
+ */
+export function normalizeSemanticBatches(
+  rawBatches: Partial<PlannedBatchSpec>[] | undefined,
+  startPage: number,
+  endPage: number,
+): PlannedBatchSpec[] {
+  const totalSlides = endPage - startPage + 1;
+  if (totalSlides <= 0) return [];
+
+  const sortedRaw = (Array.isArray(rawBatches) ? rawBatches : [])
+    .filter(
+      (b): b is Partial<PlannedBatchSpec> =>
+        Boolean(b && typeof b === "object"),
+    )
+    .map((b) => ({
+      startSlide:
+        typeof b.startSlide === "number" && Number.isFinite(b.startSlide)
+          ? Math.round(b.startSlide)
+          : startPage,
+      endSlide:
+        typeof b.endSlide === "number" && Number.isFinite(b.endSlide)
+          ? Math.round(b.endSlide)
+          : startPage,
+      topicFocus: typeof b.topicFocus === "string" ? b.topicFocus.trim() : "",
+    }))
+    .sort((a, b) => a.startSlide - b.startSlide);
+
+  if (totalSlides <= 4) {
+    const combinedFocus =
+      sortedRaw
+        .map((b) => b.topicFocus)
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(" · ") || "Core lecture concepts";
+    return [{ startSlide: startPage, endSlide: endPage, topicFocus: combinedFocus }];
+  }
+
+  const pickRawForCursor = (cursor: number) =>
+    sortedRaw.find((b) => b.startSlide <= cursor && b.endSlide >= cursor) ??
+    sortedRaw.find((b) => b.startSlide >= cursor);
+
+  const result: PlannedBatchSpec[] = [];
+
+  // Batch 1: strictly 2–4 slides for fast Time-to-First-Lesson.
+  const rawFirst = pickRawForCursor(startPage);
+  const proposedFirstEnd = rawFirst?.endSlide ?? startPage + 2;
+  const firstMinEnd = Math.min(startPage + 1, endPage); // 2 slides
+  const firstMaxEnd = Math.min(startPage + 3, endPage); // 4 slides
+  const firstEnd = Math.max(firstMinEnd, Math.min(proposedFirstEnd, firstMaxEnd));
+  result.push({
+    startSlide: startPage,
+    endSlide: firstEnd,
+    topicFocus: rawFirst?.topicFocus || "Introduction & foundational concepts",
+  });
+
+  // Batch 2+: contiguous 4–7 slide semantic chunks.
+  let cursor = firstEnd + 1;
+  while (cursor <= endPage) {
+    const remaining = endPage - cursor + 1;
+    const raw = pickRawForCursor(cursor);
+    const defaultEnd = Math.min(cursor + 5, endPage); // 6 slides default
+    const proposedEnd =
+      raw && raw.endSlide >= cursor ? raw.endSlide : defaultEnd;
+
+    let batchEnd: number;
+    if (remaining <= 7) {
+      batchEnd = endPage;
+    } else {
+      const minEnd = Math.min(cursor + 3, endPage); // 4 slides
+      const maxEnd = Math.min(cursor + 6, endPage); // 7 slides
+      batchEnd = Math.max(minEnd, Math.min(proposedEnd, maxEnd));
+    }
+
+    result.push({
+      startSlide: cursor,
+      endSlide: batchEnd,
+      topicFocus: raw?.topicFocus || `Lecture slides ${cursor}–${batchEnd}`,
+    });
+    cursor = batchEnd + 1;
+  }
+
+  // Tail Merge: if final batch has 1–2 slides, merge into preceding batch.
+  if (result.length >= 2) {
+    const last = result[result.length - 1];
+    const leftover = last.endSlide - last.startSlide + 1;
+    if (leftover <= 2) {
+      const prev = result[result.length - 2];
+      prev.endSlide = last.endSlide;
+      if (last.topicFocus && last.topicFocus !== prev.topicFocus) {
+        prev.topicFocus = `${prev.topicFocus}; ${last.topicFocus}`.slice(0, 260);
+      }
+      result.pop();
+    }
+  }
+
+  return result;
+}
+
+const outlineResponseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    globalTitle: { type: Type.STRING },
+    courseOutline: {
+      type: Type.STRING,
+      description:
+        "Concise 2-4 sentence summary of the entire deck's arc, key terminology, and variable/concept names",
+    },
+    batches: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          startSlide: { type: Type.INTEGER },
+          endSlide: { type: Type.INTEGER },
+          topicFocus: {
+            type: Type.STRING,
+            description: "Concise 1-sentence semantic topic & key terms covered in this batch",
+          },
+        },
+        required: ["startSlide", "endSlide", "topicFocus"],
+      },
+    },
+  },
+  required: ["globalTitle", "courseOutline", "batches"],
+};
+
+/**
+ * Lightweight text-only Pass 0 outline planner (~8s hard budget).
+ * Uses the fastest active model in the fallback chain; callers gracefully fall back
+ * to deterministic fixed-size batching on any timeout or error.
+ */
+export async function planSemanticOutline(
+  slides: SlideOutlineInput[],
+  startPage: number,
+  endPage: number,
+  languagePref: LanguagePreference,
+  signal?: AbortSignal,
+): Promise<SemanticOutlineResponse & { usedModel: string }> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === "your_gemini_api_key_here") {
+    throw new GeminiApiError("GEMINI_API_KEY is not configured.", "MISSING_API_KEY", 503);
+  }
+
+  const configuredChain = buildConfiguredModelChain();
+  const { activeChain } = selectActiveModelChain(configuredChain);
+  const candidates = activeChain.slice(0, 2);
+  const ai = new GoogleGenAI({ apiKey });
+
+  const langHint =
+    languagePref === "th_en"
+      ? "Write globalTitle, courseOutline, and each topicFocus in clear Thai with English technical terms."
+      : "Match the primary language of the slides (Thai + English technical terms if mixed).";
+
+  const slideDigest = slides
+    .map(
+      (s) =>
+        `Slide ${s.page} [${s.hasVisuals ? "visual" : "text"}]: ${s.snippet.slice(0, 250) || "(visual slide)"}`,
+    )
+    .join("\n");
+
+  const prompt = `You are planning semantic study batches for a lecture slide deck covering slides ${startPage} to ${endPage} (${slides.length} slides total).
+
+${langHint}
+
+RULES:
+1. globalTitle: Clear, concise title for the entire lecture deck.
+2. courseOutline: 2–4 sentences summarizing the full deck's narrative flow, key terminology, and main symbols/concepts so all batches stay consistent.
+3. batches: Partition EVERY slide from ${startPage} to ${endPage} contiguously (no gaps, no overlaps) along natural semantic topic transitions:
+   - Batch 1 MUST be small: 2–4 slides (fast start covering the opening/foundational topic).
+   - Batch 2+ MUST be 4–7 slides each, grouping closely related slides on the same algorithm, concept, or subtopic together.
+   - Never leave a tiny 1–2 slide final batch; merge 1–2 leftover slides into the final batch.
+   - Each batch's topicFocus should state the exact subtopics/terms in that slide range in 1 concise sentence.
+
+SLIDE SUMMARIES:
+${slideDigest}`;
+
+  const outlineStart = Date.now();
+  const deadline = outlineStart + OUTLINE_TOTAL_BUDGET_MS;
+  let outlineFallbackCount = 0;
+  let lastError: unknown;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    if (isClientCancelled(signal)) {
+      throw new GeminiApiError("Outline planning cancelled.", "CANCELLED", 499);
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 1500) break;
+
+    const attemptStart = Date.now();
+    const attemptBudget = Math.min(OUTLINE_PER_ATTEMPT_MS, remainingMs);
+    const timeoutSignal = AbortSignal.timeout(attemptBudget);
+    const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const thinkingConfig = getMinimalThinkingConfig(model);
+
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: outlineResponseSchema,
+          temperature: 0.2,
+          maxOutputTokens: 2048,
+          ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),
+          abortSignal: combinedSignal,
+        },
+      });
+
+      const rawText = response.text;
+      if (!rawText) throw new Error(`Empty outline response from ${model}`);
+      const parsed = JSON.parse(rawText) as Partial<SemanticOutlineResponse>;
+      const normalizedBatches = normalizeSemanticBatches(parsed.batches, startPage, endPage);
+
+      const globalTitle =
+        typeof parsed.globalTitle === "string" && parsed.globalTitle.trim()
+          ? parsed.globalTitle.trim()
+          : "Lecture Lesson";
+      const courseOutline =
+        typeof parsed.courseOutline === "string" ? parsed.courseOutline.trim() : "";
+
+      const usage = response.usageMetadata;
+      const inputTokens =
+        typeof usage?.promptTokenCount === "number"
+          ? usage.promptTokenCount
+          : Math.ceil(prompt.length / 3.6);
+      const outputTokens =
+        typeof usage?.candidatesTokenCount === "number"
+          ? usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0)
+          : Math.ceil(rawText.length / 3.2);
+      const outlineTelemetry: OutlineExecutionTelemetry = {
+        usedModel: model,
+        latencyMs: Date.now() - outlineStart,
+        fallbackCount: outlineFallbackCount,
+        inputTokens,
+        outputTokens,
+        estimatedCostUsd: estimateGeminiCostUsd(model, inputTokens, outputTokens),
+      };
+
+      modelCooldownUntil.delete(model);
+      console.info(
+        `[Lectra AI] Pass 0 Semantic Outline completed in ${formatElapsed(attemptStart)} with ${model} (${normalizedBatches.length} batches: ${normalizedBatches.map((b) => `${b.startSlide}-${b.endSlide}`).join(", ")})`,
+      );
+
+      return {
+        globalTitle,
+        courseOutline,
+        batches: normalizedBatches,
+        usedModel: model,
+        outlineTelemetry,
+      };
+    } catch (err) {
+      lastError = err;
+      if (i < candidates.length - 1) outlineFallbackCount += 1;
+      const elapsed = formatElapsed(attemptStart);
+      if (isClientCancelled(signal)) {
+        throw new GeminiApiError("Outline planning cancelled.", "CANCELLED", 499);
+      }
+      if (isQuotaError(err)) {
+        markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+      } else if (isTransientServerError(err)) {
+        markCooldown(model, SPIKE_503_COOLDOWN_MS, "503");
+      }
+      console.warn(
+        `[Lectra AI] Pass 0 Semantic Outline failed on ${model} after ${elapsed}: ${
+          err instanceof Error ? err.message.slice(0, 140) : String(err)
+        }`,
+      );
+    }
+  }
+
+  throw mapError(lastError ?? new DOMException("Outline timeout", "TimeoutError"), candidates);
+}
+
+// ============================================================================
+// Highlight-to-Ask: Streaming Micro-Tutor grounded in current module context
+// ============================================================================
+
+export interface SelectionTutorTurn {
+  role: "user" | "model";
+  text: string;
+}
+
+export interface AskSelectionInput {
+  selectedText: string;
+  followUpQuestion?: string;
+  history?: SelectionTutorTurn[];
+  languagePref?: LanguagePreference;
+  moduleContext: {
+    lessonTitle?: string;
+    moduleTitle: string;
+    coreSummary: string;
+    coreKeyPoints: string[];
+    deepDive: string;
+    workedExample?: string;
+  };
+}
+
+const SELECTION_TUTOR_TTFT_MS = 10_000;
+
+/**
+ * Streams a concise, module-grounded micro-tutor explanation for highlighted text.
+ * Waits for the first chunk before returning the ReadableStream so transient 503/429
+ * errors seamlessly fail over to the next healthy model in the chain.
+ */
+export async function streamSelectionTutor(
+  input: AskSelectionInput,
+  signal?: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === "your_gemini_api_key_here") {
+    throw new GeminiApiError(
+      "GEMINI_API_KEY is not configured.",
+      "MISSING_API_KEY",
+      503,
+      "Add GEMINI_API_KEY in .env.local and restart the server.",
+    );
+  }
+
+  const configuredChain = buildConfiguredModelChain();
+  const { activeChain } = selectActiveModelChain(configuredChain);
+  const ai = new GoogleGenAI({ apiKey });
+
+  const { moduleContext, selectedText, followUpQuestion, history } = input;
+  const keyPointsText = moduleContext.coreKeyPoints
+    .slice(0, 6)
+    .map((p) => `- ${p}`)
+    .join("\n");
+
+  const systemInstruction = `You are Lectra, a friendly, concise university micro-tutor answering a student who highlighted a specific phrase or code snippet inside their current lesson module.
+
+LANGUAGE & STYLE:
+- Explain in clear, natural Thai (ภาษาไทย) while keeping technical terms, code identifiers, commands, and formulas in English.
+- Be crisp, direct, and intuitive (2–3 short paragraphs or tight bullets, ~100–200 words).
+- Use Markdown **bold** and \`inline code\` cleanly. Do NOT use raw LaTeX dollar-sign wrappers ($...$); write plain or Unicode notation instead (e.g., P₀, P₁, →, ×).
+- Anchor your explanation directly to the module context below so terminology and examples stay 100% consistent.
+
+CURRENT MODULE CONTEXT:
+- Lesson: ${moduleContext.lessonTitle || "Lecture Lesson"}
+- Module: ${moduleContext.moduleTitle}
+- Core Summary: ${moduleContext.coreSummary}
+${keyPointsText ? `- Core Key Points:\n${keyPointsText}` : ""}
+- Deep Dive: ${moduleContext.deepDive.slice(0, 1800)}
+${moduleContext.workedExample ? `- Worked Example: ${moduleContext.workedExample.slice(0, 800)}` : ""}`;
+
+  const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [];
+  if (history && history.length > 0) {
+    for (const turn of history.slice(-4)) {
+      contents.push({
+        role: turn.role,
+        parts: [{ text: turn.text }],
+      });
+    }
+  }
+
+  if (followUpQuestion?.trim()) {
+    contents.push({
+      role: "user",
+      parts: [
+        {
+          text: `เกี่ยวกับข้อความที่ไฮไลต์: "${selectedText}"\nคำถามเพิ่มเติมของนักเรียน: ${followUpQuestion.trim()}`,
+        },
+      ],
+    });
+  } else {
+    contents.push({
+      role: "user",
+      parts: [
+        {
+          text: `ช่วยอธิบายข้อความ/ส่วนนี้ให้เข้าใจง่ายๆ พร้อมยกตัวอย่างสั้นๆ ถ้าช่วยให้เห็นภาพ:\n"${selectedText}"`,
+        },
+      ],
+    });
+  }
+
+  let lastError: unknown;
+
+  for (const model of activeChain) {
+    if (isClientCancelled(signal)) {
+      throw new GeminiApiError("Cancelled.", "CANCELLED", 499);
+    }
+
+    const attemptStart = Date.now();
+    const localController = new AbortController();
+    const onClientAbort = () => localController.abort(new DOMException("Aborted", "AbortError"));
+    signal?.addEventListener("abort", onClientAbort, { once: true });
+
+    let ttftTimedOut = false;
+    const ttftTimer = setTimeout(() => {
+      ttftTimedOut = true;
+      localController.abort(new DOMException("TTFT timeout", "TimeoutError"));
+    }, SELECTION_TUTOR_TTFT_MS);
+
+    try {
+      const thinkingConfig = getMinimalThinkingConfig(model);
+      const stream = await ai.models.generateContentStream({
+        model,
+        contents,
+        config: {
+          systemInstruction,
+          temperature: 0.4,
+          maxOutputTokens: 1024,
+          ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),
+          abortSignal: localController.signal,
+        },
+      });
+
+      const iterator = stream[Symbol.asyncIterator]();
+      let firstText = "";
+      let streamDone = false;
+
+      // Wait for the first non-empty text chunk before committing to this model.
+      while (!firstText && !streamDone) {
+        const next = await iterator.next();
+        if (next.done) {
+          streamDone = true;
+          break;
+        }
+        const piece = next.value?.text ?? "";
+        if (piece) firstText = piece;
+      }
+
+      clearTimeout(ttftTimer);
+      if (!firstText) {
+        signal?.removeEventListener("abort", onClientAbort);
+        throw new Error(`Empty tutor stream from ${model}`);
+      }
+
+      modelCooldownUntil.delete(model);
+      console.info(
+        `[Lectra Tutor] Streaming selection explanation via ${model} (ttft=${formatElapsed(attemptStart)})`,
+      );
+
+      const encoder = new TextEncoder();
+      return new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(firstText));
+        },
+        async pull(controller) {
+          if (streamDone) {
+            signal?.removeEventListener("abort", onClientAbort);
+            controller.close();
+            return;
+          }
+          try {
+            const next = await iterator.next();
+            if (next.done) {
+              streamDone = true;
+              signal?.removeEventListener("abort", onClientAbort);
+              controller.close();
+              return;
+            }
+            const piece = next.value?.text ?? "";
+            if (piece) {
+              controller.enqueue(encoder.encode(piece));
+            }
+          } catch (err) {
+            signal?.removeEventListener("abort", onClientAbort);
+            if (isClientCancelled(signal)) {
+              controller.close();
+            } else {
+              controller.error(err);
+            }
+          }
+        },
+        cancel() {
+          signal?.removeEventListener("abort", onClientAbort);
+          localController.abort();
+        },
+      });
+    } catch (err) {
+      clearTimeout(ttftTimer);
+      signal?.removeEventListener("abort", onClientAbort);
+      lastError = err;
+      if (isClientCancelled(signal)) {
+        throw new GeminiApiError("Cancelled.", "CANCELLED", 499);
+      }
+      if (isQuotaError(err)) {
+        markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+      } else if (ttftTimedOut) {
+        markCooldown(model, STALL_TIMEOUT_COOLDOWN_MS, "stall");
+      } else if (isTransientServerError(err)) {
+        markCooldown(model, SPIKE_503_COOLDOWN_MS, "503");
+      }
+      console.warn(
+        `[Lectra Tutor] ${model} failed before first chunk (${formatElapsed(attemptStart)}): ${
+          err instanceof Error ? err.message.slice(0, 140) : String(err)
+        }`,
+      );
+    }
+  }
+
+  throw mapError(lastError, activeChain);
 }

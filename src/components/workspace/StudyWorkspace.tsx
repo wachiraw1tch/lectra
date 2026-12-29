@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, RotateCcw, X, Zap } from "lucide-react";
 import type {
@@ -7,8 +8,11 @@ import type {
   QuizAnswerState,
   StoredWorkspaceState,
 } from "@/types/lesson";
+import { markQuestionAsMastered, recordQuestionAttempt } from "@/lib/storage/lessonDb";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { ModuleStage } from "./ModuleStage";
+import { PipelineTelemetry } from "./PipelineTelemetry";
+import { SelectionTutorPopover } from "./SelectionTutorPopover";
 import { QuizWorkspace } from "@/components/quiz/QuizWorkspace";
 import { RichText } from "@/components/ui/RichText";
 
@@ -41,6 +45,7 @@ export function StudyWorkspace({
   onDismissCacheNotice?: () => void;
 }) {
   const { lesson, view, activeModuleIndex, completedModuleIds, quizAnswers, quizFinished } = state;
+  const readingAreaRef = useRef<HTMLDivElement>(null);
   const currentModule = lesson.modules[activeModuleIndex] ?? lesson.modules[0];
   const hasQuiz = lesson.quizzes.length > 0;
   const isUpdating = Boolean(backgroundStatus && !backgroundStatus.error);
@@ -191,37 +196,45 @@ export function StudyWorkspace({
 
           {view === "study" ? (
             <>
-              {activeModuleIndex === 0 && lesson.overview && (
-                <div className="lectra-card lectra-print-avoid relative mb-7 w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-5 pl-6 lg:p-6 lg:pl-7">
-                  <span
-                    aria-hidden
-                    className="absolute bottom-0 left-0 top-0 w-1"
-                    style={{ background: "var(--accent)" }}
-                  />
-                  <div
-                    className="study-badge mb-2 inline-flex items-center gap-1.5 font-semibold uppercase tracking-[0.12em]"
-                    style={{ color: "var(--accent-ink)" }}
-                  >
-                    <BookOpen size={14} style={{ color: "var(--accent)" }} />
-                    ภาพรวมบทเรียน / Lesson Overview
+              <div ref={readingAreaRef}>
+                {activeModuleIndex === 0 && lesson.overview && (
+                  <div className="lectra-card lectra-print-avoid relative mb-7 w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-5 pl-6 lg:p-6 lg:pl-7">
+                    <span
+                      aria-hidden
+                      className="absolute bottom-0 left-0 top-0 w-1"
+                      style={{ background: "var(--accent)" }}
+                    />
+                    <div
+                      className="study-badge mb-2 inline-flex items-center gap-1.5 font-semibold uppercase tracking-[0.12em]"
+                      style={{ color: "var(--accent-ink)" }}
+                    >
+                      <BookOpen size={14} style={{ color: "var(--accent)" }} />
+                      ภาพรวมบทเรียน / Lesson Overview
+                    </div>
+                    <RichText text={lesson.overview} />
                   </div>
-                  <RichText text={lesson.overview} />
-                </div>
-              )}
-              <ModuleStage
+                )}
+                <ModuleStage
+                  module={currentModule}
+                  index={activeModuleIndex}
+                  total={lesson.modules.length}
+                  hasQuiz={hasQuiz}
+                  isUpdating={isUpdating}
+                  onPrev={() => {
+                    onChange((s) => ({
+                      ...s,
+                      activeModuleIndex: Math.max(0, s.activeModuleIndex - 1),
+                    }));
+                    scrollTop();
+                  }}
+                  onComplete={complete}
+                />
+              </div>
+              <SelectionTutorPopover
+                key={currentModule.id}
+                containerRef={readingAreaRef}
                 module={currentModule}
-                index={activeModuleIndex}
-                total={lesson.modules.length}
-                hasQuiz={hasQuiz}
-                isUpdating={isUpdating}
-                onPrev={() => {
-                  onChange((s) => ({
-                    ...s,
-                    activeModuleIndex: Math.max(0, s.activeModuleIndex - 1),
-                  }));
-                  scrollTop();
-                }}
-                onComplete={complete}
+                lessonTitle={lesson.lessonTitle}
               />
             </>
           ) : (
@@ -229,8 +242,42 @@ export function StudyWorkspace({
               lesson={lesson}
               answers={quizAnswers}
               finished={quizFinished}
+              quizStats={state.quizStats}
               onAnswer={(id: string, a: QuizAnswerState) =>
-                onChange((s) => ({ ...s, quizAnswers: { ...s.quizAnswers, [id]: a } }))
+                onChange((s) => ({
+                  ...s,
+                  quizAnswers: { ...s.quizAnswers, [id]: a },
+                  quizStats: recordQuestionAttempt(s.quizStats, id, a.correct),
+                }))
+              }
+              onDrillAnswer={(id: string, correct: boolean) =>
+                onChange((s) => {
+                  // Seed legacy missed answer (recorded before quizStats existed) so it still needs 2 correct to clear.
+                  let baseStats = s.quizStats;
+                  if (!baseStats?.[id] && s.quizAnswers[id] && !s.quizAnswers[id].correct) {
+                    baseStats = {
+                      ...(baseStats ?? {}),
+                      [id]: {
+                        questionId: id,
+                        attempts: 1,
+                        wrongCount: 1,
+                        lastWrongAt: Date.now(),
+                        consecutiveCorrectSinceWrong: 0,
+                        mastered: false,
+                      },
+                    };
+                  }
+                  return {
+                    ...s,
+                    quizStats: recordQuestionAttempt(baseStats, id, correct),
+                  };
+                })
+              }
+              onMarkMastered={(id: string) =>
+                onChange((s) => ({
+                  ...s,
+                  quizStats: markQuestionAsMastered(s.quizStats, id),
+                }))
               }
               onFinish={() => {
                 onChange((s) => ({ ...s, quizFinished: true }));
@@ -246,6 +293,7 @@ export function StudyWorkspace({
           )}
         </div>
       </main>
+      <PipelineTelemetry telemetry={state.telemetry} isUpdating={isUpdating} />
     </div>
   );
 }

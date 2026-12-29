@@ -4,9 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ApiErrorBody,
   BackgroundBatchStatus,
+  BatchExecutionTelemetry,
   BatchInfo,
   BatchPreviousContext,
+  LessonPipelineTelemetry,
   LessonPlan,
+  OutlineExecutionTelemetry,
+  SemanticOutlineResponse,
   StoredWorkspaceState,
 } from "@/types/lesson";
 import {
@@ -39,12 +43,19 @@ import {
   type LectraTheme,
 } from "@/lib/theme";
 import { DEMO_LESSON } from "@/lib/demo/httpTcpLesson";
-import { getPdfPageCount, renderPdfRangeToImages } from "@/lib/pdf/renderSlides";
+import {
+  getPdfPageCount,
+  prepareBatchSlides,
+  preScanPdfDeck,
+  type PreScannedSlide,
+} from "@/lib/pdf/renderSlides";
 import {
   createPageBatches,
   getBatchSizeForMode,
   mergeIndexedLessonBatches,
 } from "@/lib/lesson/mergeBatches";
+import { validateAndHealLesson } from "@/lib/validation/lessonValidator";
+import { exportLessonAsAnkiCsv, exportLessonAsMarkdown } from "@/lib/export/lessonExport";
 import { Navbar } from "@/components/layout/Navbar";
 import { GenerationLoader, type GenerationStatus } from "@/components/upload/GenerationLoader";
 import { UploadStudio, type GenerateRequest } from "@/components/upload/UploadStudio";
@@ -52,16 +63,81 @@ import { StudyWorkspace, type CacheNotice } from "@/components/workspace/StudyWo
 
 type Phase = "hydrating" | "upload" | "generating" | "workspace";
 
+interface SessionOutlineContext {
+  preScannedPages?: Map<number, PreScannedSlide>;
+  courseOutline?: string;
+  globalTitle?: string;
+  allBatchTopics?: string[];
+}
+
 interface ActiveBatchSession {
   req: GenerateRequest;
   allBatches: BatchInfo[];
   completedMap: Map<number, LessonPlan>;
   failedBatchIndices: number[];
   stableLessonId: string;
+  outline?: SessionOutlineContext;
+  pipelineStartMs: number;
+  telemetry: LessonPipelineTelemetry;
 }
 
 const BACKGROUND_CONCURRENCY = 3;
 const WORKER_STAGGER_MS = 300;
+const USD_TO_THB = 34.5;
+
+const DEMO_TELEMETRY: LessonPipelineTelemetry = {
+  totalLatencyMs: 0,
+  timeToFirstBatchMs: 0,
+  modelsUsed: { "demo-preset": 1 },
+  fallbackCount: 0,
+  retryCount: 0,
+  healedIssuesCount: 0,
+  visionSlidesCount: 0,
+  textOnlySlidesCount: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  estimatedCostUsd: 0,
+  estimatedCostThb: 0,
+  cacheHit: true,
+};
+
+function mergeBatchTelemetry(
+  base: LessonPipelineTelemetry,
+  batchTel: BatchExecutionTelemetry | undefined,
+  extra: {
+    totalLatencyMs: number;
+    clientRetryIncrement?: number;
+    mergeHealedIncrement?: number;
+    completedBatches: number;
+    totalBatches: number;
+  },
+): LessonPipelineTelemetry {
+  const modelsUsed = { ...base.modelsUsed };
+  if (batchTel?.usedModel) {
+    modelsUsed[batchTel.usedModel] = (modelsUsed[batchTel.usedModel] ?? 0) + 1;
+  }
+  const estimatedCostUsd = base.estimatedCostUsd + (batchTel?.estimatedCostUsd ?? 0);
+  return {
+    ...base,
+    totalLatencyMs: extra.totalLatencyMs,
+    modelsUsed,
+    fallbackCount: base.fallbackCount + (batchTel?.fallbackCount ?? 0),
+    retryCount:
+      base.retryCount + (batchTel?.retryCount ?? 0) + (extra.clientRetryIncrement ?? 0),
+    healedIssuesCount:
+      base.healedIssuesCount +
+      (batchTel?.healedIssuesCount ?? 0) +
+      (extra.mergeHealedIncrement ?? 0),
+    visionSlidesCount: base.visionSlidesCount + (batchTel?.visionSlidesCount ?? 0),
+    textOnlySlidesCount: base.textOnlySlidesCount + (batchTel?.textOnlySlidesCount ?? 0),
+    inputTokens: base.inputTokens + (batchTel?.inputTokens ?? 0),
+    outputTokens: base.outputTokens + (batchTel?.outputTokens ?? 0),
+    estimatedCostUsd,
+    estimatedCostThb: estimatedCostUsd * USD_TO_THB,
+    completedBatches: extra.completedBatches,
+    totalBatches: extra.totalBatches,
+  };
+}
 
 function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   if (ms <= 0 || signal.aborted) return Promise.resolve();
@@ -78,7 +154,11 @@ function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-const freshState = (lesson: LessonPlan, isDemo: boolean): StoredWorkspaceState => ({
+const freshState = (
+  lesson: LessonPlan,
+  isDemo: boolean,
+  telemetry?: LessonPipelineTelemetry,
+): StoredWorkspaceState => ({
   lesson,
   isDemo,
   view: "study",
@@ -86,10 +166,30 @@ const freshState = (lesson: LessonPlan, isDemo: boolean): StoredWorkspaceState =
   completedModuleIds: [],
   quizAnswers: {},
   quizFinished: false,
+  quizStats: {},
+  telemetry,
 });
 
-function stateFromLibraryRecord(record: LibraryLessonRecord): StoredWorkspaceState {
+function stateFromLibraryRecord(
+  record: LibraryLessonRecord,
+  options?: { markCacheHit?: boolean },
+): StoredWorkspaceState {
   const maxIndex = Math.max(record.lesson.modules.length - 1, 0);
+  const baseTel: LessonPipelineTelemetry = record.telemetry ?? {
+    totalLatencyMs: 0,
+    timeToFirstBatchMs: 0,
+    modelsUsed: {},
+    fallbackCount: 0,
+    retryCount: 0,
+    healedIssuesCount: 0,
+    visionSlidesCount: 0,
+    textOnlySlidesCount: record.pageCount ?? 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    estimatedCostUsd: 0,
+    estimatedCostThb: 0,
+    cacheHit: true,
+  };
   return {
     lesson: record.lesson,
     isDemo: false,
@@ -98,6 +198,8 @@ function stateFromLibraryRecord(record: LibraryLessonRecord): StoredWorkspaceSta
     completedModuleIds: record.completedModuleIds ?? [],
     quizAnswers: record.quizAnswers ?? {},
     quizFinished: record.quizFinished ?? false,
+    quizStats: record.quizStats ?? {},
+    telemetry: options?.markCacheHit ? { ...baseTel, cacheHit: true } : baseTel,
   };
 }
 
@@ -222,6 +324,16 @@ export default function Home() {
     window.print();
   }, []);
 
+  const handleExportMarkdown = useCallback(() => {
+    if (!ws?.lesson) return;
+    exportLessonAsMarkdown(ws.lesson);
+  }, [ws]);
+
+  const handleExportAnki = useCallback(() => {
+    if (!ws?.lesson) return;
+    exportLessonAsAnkiCsv(ws.lesson);
+  }, [ws]);
+
   // Global workspace shortcuts: F (Focus Mode) and ArrowLeft / ArrowRight (Prev / Next module).
   useEffect(() => {
     if (phase !== "workspace") return;
@@ -270,6 +382,7 @@ export default function Home() {
         activeModuleIndex: ws.activeModuleIndex,
         quizAnswers: ws.quizAnswers,
         quizFinished: ws.quizFinished,
+        quizStats: ws.quizStats,
         lastOpenedAt: Date.now(),
       });
     }
@@ -293,7 +406,7 @@ export default function Home() {
       cachedSourceReqRef.current = sourceReq ?? null;
       setCacheNotice({ fromUpload: Boolean(sourceReq), fileName: record.fileName });
 
-      setWs(stateFromLibraryRecord(record));
+      setWs(stateFromLibraryRecord(record, { markCacheHit: true }));
       setPhase("workspace");
 
       void touchLibraryLessonOpened(record.id).then(() => refreshLibrary());
@@ -325,7 +438,8 @@ export default function Home() {
     setBgStatus(null);
     setCacheNotice(null);
     setError(null);
-    setWs(freshState(DEMO_LESSON, true));
+    const { lesson: healedDemo } = validateAndHealLesson(DEMO_LESSON);
+    setWs(freshState(healedDemo, true, DEMO_TELEMETRY));
     setPhase("workspace");
   };
 
@@ -367,19 +481,21 @@ export default function Home() {
     batch: BatchInfo,
     previousContext: BatchPreviousContext | undefined,
     signal: AbortSignal,
+    sessionOutline?: SessionOutlineContext,
     onRenderProgress?: (current: number, total: number) => void,
     onAnalyzing?: () => void,
-  ): Promise<LessonPlan> => {
+  ): Promise<{ lesson: LessonPlan; batchTelemetry?: BatchExecutionTelemetry }> => {
     if (signal.aborted) {
       throw new DOMException("Aborted", "AbortError");
     }
 
-    const slides = await renderPdfRangeToImages(
+    const { slides, telemetry } = await prepareBatchSlides(
       req.file,
       batch.pageStart,
       batch.pageEnd,
       onRenderProgress,
       signal,
+      sessionOutline?.preScannedPages,
     );
 
     if (signal.aborted) {
@@ -394,14 +510,23 @@ export default function Home() {
       signal,
       body: JSON.stringify({
         slides,
+        telemetry,
         mode: req.mode,
         languagePref: req.languagePref,
         previousContext,
         batchInfo: batch,
+        courseOutline: sessionOutline?.courseOutline,
+        globalTitle: sessionOutline?.globalTitle,
+        topicFocus: batch.topicFocus,
+        allBatchTopics: sessionOutline?.allBatchTopics,
       }),
     });
 
-    let data: { lesson?: LessonPlan; usedModel?: string } & Partial<ApiErrorBody> = {};
+    let data: {
+      lesson?: LessonPlan;
+      usedModel?: string;
+      batchTelemetry?: BatchExecutionTelemetry;
+    } & Partial<ApiErrorBody> = {};
     try {
       data = await res.json();
     } catch {
@@ -423,7 +548,7 @@ export default function Home() {
       } satisfies ApiErrorBody;
     }
 
-    return data.lesson;
+    return { lesson: data.lesson, batchTelemetry: data.batchTelemetry };
   };
 
   const runBatchesInBackground = (
@@ -510,27 +635,44 @@ export default function Home() {
             : undefined;
 
         try {
-          const batchLesson = await runSingleBatch(req, batch, context, signal);
+          const { lesson: batchLesson, batchTelemetry } = await runSingleBatch(
+            req,
+            batch,
+            context,
+            signal,
+            session.outline,
+          );
           if (signal.aborted) return;
 
           completedMap.set(batch.batchIndex, batchLesson);
           pendingBatches.delete(batch.batchIndex);
           failedSet.delete(batch.batchIndex);
 
-          // Always merge sorted by batchIndex so recovered batches slot back into exact slide order.
-          const mergedLesson = mergeIndexedLessonBatches(
+          // Always merge sorted by batchIndex and run deterministic validation before saving to IndexedDB.
+          const rawMerged = mergeIndexedLessonBatches(
             Array.from(completedMap.entries()).map(([batchIndex, lesson]) => ({
               batchIndex,
               lesson,
             })),
             stableLessonId,
           );
+          const { lesson: mergedLesson, healedIssuesCount: mergeHealed } =
+            validateAndHealLesson(rawMerged);
 
-          // Persist updated merged lesson & failed batch metadata into IndexedDB immediately.
+          const updatedTelemetry = mergeBatchTelemetry(session.telemetry, batchTelemetry, {
+            totalLatencyMs: Math.round(performance.now() - session.pipelineStartMs),
+            mergeHealedIncrement: mergeHealed,
+            completedBatches: completedMap.size,
+            totalBatches,
+          });
+          session.telemetry = updatedTelemetry;
+
+          // Persist updated merged lesson, telemetry & failed batch metadata into IndexedDB immediately.
           void updateLibraryLesson(stableLessonId, {
             lesson: mergedLesson,
             title: mergedLesson.lessonTitle,
             failedBatchMeta: buildFailedMeta(),
+            telemetry: updatedTelemetry,
             lastOpenedAt: Date.now(),
           });
 
@@ -545,6 +687,7 @@ export default function Home() {
               ...prev,
               lesson: mergedLesson,
               activeModuleIndex: preservedIndex >= 0 ? preservedIndex : prev.activeModuleIndex,
+              telemetry: updatedTelemetry,
             };
           });
         } catch (err) {
@@ -561,6 +704,10 @@ export default function Home() {
 
           if (canAutoRetry) {
             autoRetried.add(batch.batchIndex);
+            session.telemetry = {
+              ...session.telemetry,
+              retryCount: session.telemetry.retryCount + 1,
+            };
             queue.push(batch);
             console.warn(
               `[Lectra] Background batch ${batch.batchIndex}/${totalBatches} hit a transient error; re-queuing once automatically...`,
@@ -587,8 +734,17 @@ export default function Home() {
         abortRef.current = null;
       }
       if (!signal.aborted) {
+        const finalTelemetry: LessonPipelineTelemetry = {
+          ...session.telemetry,
+          totalLatencyMs: Math.round(performance.now() - session.pipelineStartMs),
+        };
+        session.telemetry = finalTelemetry;
+        setWs((prev) =>
+          prev && prev.lesson.id === stableLessonId ? { ...prev, telemetry: finalTelemetry } : prev,
+        );
         void updateLibraryLesson(stableLessonId, {
           failedBatchMeta: buildFailedMeta(),
+          telemetry: finalTelemetry,
           lastOpenedAt: Date.now(),
         }).then(() => refreshLibrary());
       }
@@ -607,6 +763,10 @@ export default function Home() {
     const controller = new AbortController();
     abortRef.current = controller;
     session.failedBatchIndices = [];
+    session.telemetry = {
+      ...session.telemetry,
+      retryCount: session.telemetry.retryCount + toRetry.length,
+    };
 
     runBatchesInBackground(session, toRetry, controller);
   };
@@ -639,12 +799,112 @@ export default function Home() {
     setCacheNotice(null);
     setPhase("generating");
 
-    const batches = createPageBatches(req.startPage, req.endPage, getBatchSizeForMode(req.mode));
-    const firstBatch = batches[0];
+    const pipelineStartMs = performance.now();
+    let outlineTelemetry: OutlineExecutionTelemetry | undefined;
+
+    const fallbackBatches = createPageBatches(
+      req.startPage,
+      req.endPage,
+      getBatchSizeForMode(req.mode),
+    );
+    let batches: BatchInfo[] = fallbackBatches;
+    let sessionOutline: SessionOutlineContext | undefined;
 
     try {
-      const pdfTotalPages =
-        req.pageCount ?? (await getPdfPageCount(req.file).catch(() => req.endPage));
+      setGenStatus({
+        phase: "planning",
+        batchIndex: 1,
+        totalBatches: fallbackBatches.length,
+        pageStart: req.startPage,
+        pageEnd: req.endPage,
+        completedBatches: 0,
+      });
+
+      // Pre-scan all selected slides once (fast text + visual operator detection, no canvas rendering).
+      let pdfTotalPages = req.pageCount;
+      let deckTelemetry: { visionSlidesCount: number; textOnlySlidesCount: number } | undefined;
+
+      try {
+        const preScan = await preScanPdfDeck(req.file, req.startPage, req.endPage, undefined, signal);
+        pdfTotalPages = preScan.totalPages;
+        deckTelemetry = preScan.telemetry;
+        sessionOutline = { preScannedPages: preScan.pages };
+
+        if (!signal.aborted) {
+          setGenStatus({
+            phase: "planning",
+            batchIndex: 1,
+            totalBatches: fallbackBatches.length,
+            pageStart: req.startPage,
+            pageEnd: req.endPage,
+            completedBatches: 0,
+            visionSlidesCount: preScan.telemetry.visionSlidesCount,
+            textOnlySlidesCount: preScan.telemetry.textOnlySlidesCount,
+          });
+        }
+
+        // Pass 0: Lightweight text-only semantic outline (~8.5s client cap, graceful fallback on any error).
+        try {
+          const outlineTimeout = AbortSignal.timeout(8500);
+          const outlineSignal = AbortSignal.any([signal, outlineTimeout]);
+          const outlineRes = await fetch("/api/plan-outline", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: outlineSignal,
+            body: JSON.stringify({
+              slides: preScan.summaries,
+              startPage: req.startPage,
+              endPage: req.endPage,
+              languagePref: req.languagePref,
+            }),
+          });
+          if (outlineRes.ok) {
+            const plan = (await outlineRes.json()) as SemanticOutlineResponse;
+            if (plan.outlineTelemetry) {
+              outlineTelemetry = plan.outlineTelemetry;
+            }
+            if (Array.isArray(plan.batches) && plan.batches.length > 0) {
+              const totalBatches = plan.batches.length;
+              batches = plan.batches.map((b, i) => ({
+                batchIndex: i + 1,
+                totalBatches,
+                pageStart: b.startSlide,
+                pageEnd: b.endSlide,
+                topicFocus: b.topicFocus,
+              }));
+              sessionOutline = {
+                preScannedPages: preScan.pages,
+                globalTitle: plan.globalTitle,
+                courseOutline: plan.courseOutline,
+                allBatchTopics: batches.map(
+                  (b) => `Slides ${b.pageStart}–${b.pageEnd}: ${b.topicFocus ?? ""}`,
+                ),
+              };
+            }
+          }
+        } catch (outlineErr) {
+          if (isAbortError(outlineErr, signal)) {
+            throw outlineErr;
+          }
+          console.warn(
+            "[Lectra] Pass 0 semantic outline fell back to deterministic batching:",
+            outlineErr,
+          );
+        }
+      } catch (preScanErr) {
+        if (isAbortError(preScanErr, signal)) {
+          throw preScanErr;
+        }
+        console.warn("[Lectra] Pre-scan fell back to per-batch extraction:", preScanErr);
+      }
+
+      if (signal.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+
+      const resolvedTotalPages =
+        pdfTotalPages ?? (await getPdfPageCount(req.file).catch(() => req.endPage));
+      const firstBatch = batches[0];
 
       setGenStatus({
         phase: "rendering",
@@ -655,13 +915,16 @@ export default function Home() {
         renderCurrent: 1,
         renderTotal: firstBatch.pageEnd - firstBatch.pageStart + 1,
         completedBatches: 0,
+        visionSlidesCount: deckTelemetry?.visionSlidesCount,
+        textOnlySlidesCount: deckTelemetry?.textOnlySlidesCount,
       });
 
-      const batch1Lesson = await runSingleBatch(
+      const { lesson: batch1Lesson, batchTelemetry: batch1Telemetry } = await runSingleBatch(
         req,
         firstBatch,
         undefined,
         signal,
+        sessionOutline,
         (current, total) => {
           if (signal.aborted) return;
           setGenStatus({
@@ -673,6 +936,8 @@ export default function Home() {
             renderCurrent: current,
             renderTotal: total,
             completedBatches: 0,
+            visionSlidesCount: deckTelemetry?.visionSlidesCount,
+            textOnlySlidesCount: deckTelemetry?.textOnlySlidesCount,
           });
         },
         () => {
@@ -684,6 +949,8 @@ export default function Home() {
             pageStart: firstBatch.pageStart,
             pageEnd: firstBatch.pageEnd,
             completedBatches: 0,
+            visionSlidesCount: deckTelemetry?.visionSlidesCount,
+            textOnlySlidesCount: deckTelemetry?.textOnlySlidesCount,
           });
         },
       );
@@ -694,16 +961,49 @@ export default function Home() {
 
       const stableLessonId = fingerprint;
       const completedMap = new Map<number, LessonPlan>([[1, batch1Lesson]]);
-      const initialLesson = mergeIndexedLessonBatches(
+      const rawInitialLesson = mergeIndexedLessonBatches(
         [{ batchIndex: 1, lesson: batch1Lesson }],
         stableLessonId,
       );
+      const { lesson: initialLesson, healedIssuesCount: initialMergeHealed } =
+        validateAndHealLesson(rawInitialLesson);
+
+      const timeToFirstBatchMs = Math.round(performance.now() - pipelineStartMs);
+      const baseModelsUsed: Record<string, number> = {};
+      if (outlineTelemetry?.usedModel) {
+        baseModelsUsed[outlineTelemetry.usedModel] = 1;
+      }
+      const baseCostUsd = outlineTelemetry?.estimatedCostUsd ?? 0;
+      const seedTelemetry: LessonPipelineTelemetry = {
+        totalLatencyMs: timeToFirstBatchMs,
+        timeToFirstBatchMs,
+        outlineLatencyMs: outlineTelemetry?.latencyMs,
+        modelsUsed: baseModelsUsed,
+        fallbackCount: outlineTelemetry?.fallbackCount ?? 0,
+        retryCount: 0,
+        healedIssuesCount: 0,
+        visionSlidesCount: 0,
+        textOnlySlidesCount: 0,
+        inputTokens: outlineTelemetry?.inputTokens ?? 0,
+        outputTokens: outlineTelemetry?.outputTokens ?? 0,
+        estimatedCostUsd: baseCostUsd,
+        estimatedCostThb: baseCostUsd * USD_TO_THB,
+        cacheHit: false,
+        completedBatches: 1,
+        totalBatches: batches.length,
+      };
+      const initialTelemetry = mergeBatchTelemetry(seedTelemetry, batch1Telemetry, {
+        totalLatencyMs: timeToFirstBatchMs,
+        mergeHealedIncrement: initialMergeHealed,
+        completedBatches: 1,
+        totalBatches: batches.length,
+      });
 
       // Save Batch 1 immediately into IndexedDB and mark as active library lesson.
       const now = Date.now();
       activeLibraryIdRef.current = stableLessonId;
       saveActiveLibraryId(stableLessonId);
-      cachedSourceReqRef.current = { ...req, pageCount: pdfTotalPages };
+      cachedSourceReqRef.current = { ...req, pageCount: resolvedTotalPages };
 
       await saveLibraryLesson({
         id: stableLessonId,
@@ -711,7 +1011,7 @@ export default function Home() {
         title: initialLesson.lessonTitle,
         mode: req.mode,
         languagePref: req.languagePref,
-        pageCount: pdfTotalPages,
+        pageCount: resolvedTotalPages,
         startPage: req.startPage,
         endPage: req.endPage,
         createdAt: now,
@@ -722,22 +1022,27 @@ export default function Home() {
         activeModuleIndex: 0,
         quizAnswers: {},
         quizFinished: false,
+        quizStats: {},
+        telemetry: initialTelemetry,
       });
       void refreshLibrary();
 
       // Immediately enter Study Workspace after Batch 1 so the user can start learning right away.
       setGenStatus(null);
-      setWs(freshState(initialLesson, false));
+      setWs(freshState(initialLesson, false, initialTelemetry));
       setPhase("workspace");
 
       const remainingBatches = batches.slice(1);
       if (remainingBatches.length > 0) {
         const session: ActiveBatchSession = {
-          req: { ...req, pageCount: pdfTotalPages },
+          req: { ...req, pageCount: resolvedTotalPages },
           allBatches: batches,
           completedMap,
           failedBatchIndices: [],
           stableLessonId,
+          outline: sessionOutline,
+          pipelineStartMs,
+          telemetry: initialTelemetry,
         };
         batchSessionRef.current = session;
         runBatchesInBackground(session, remainingBatches, controller);
@@ -789,6 +1094,8 @@ export default function Home() {
         focusMode={phase === "workspace" ? focusMode : false}
         onToggleFocusMode={phase === "workspace" ? toggleFocusMode : undefined}
         onPrint={phase === "workspace" ? handlePrint : undefined}
+        onExportMarkdown={phase === "workspace" && ws ? handleExportMarkdown : undefined}
+        onExportAnki={phase === "workspace" && ws ? handleExportAnki : undefined}
         onClear={phase === "workspace" ? clearAll : undefined}
       />
       {phase === "hydrating" && null}

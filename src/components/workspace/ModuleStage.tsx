@@ -50,7 +50,7 @@ export function ModuleStage({
       className="w-full space-y-7"
     >
       {/* Module Title Header */}
-      <header className="space-y-2.5">
+      <header data-lectra-ignore-selection="true" className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <span
             className="study-badge inline-flex items-center rounded-full border px-3 py-0.5 font-mono font-semibold uppercase tracking-wider"
@@ -81,7 +81,9 @@ export function ModuleStage({
       </header>
 
       {/* Interactive Visualizer */}
-      <VisualRenderer spec={module.visual} />
+      <div data-lectra-ignore-selection="true">
+        <VisualRenderer spec={module.visual} />
+      </div>
 
       {/* 2-Column Core + Deep Dive */}
       <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-2">
@@ -101,7 +103,10 @@ export function ModuleStage({
       {module.sideQuest && <SideQuestDrawer sideQuest={module.sideQuest} />}
 
       {/* Footer Navigation Bar */}
-      <footer className="lectra-card flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-card)] px-5 py-4 print:hidden">
+      <footer
+        data-lectra-ignore-selection="true"
+        className="lectra-card flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-card)] px-5 py-4 print:hidden"
+      >
         <button
           type="button"
           onClick={onPrev}
