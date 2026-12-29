@@ -14,28 +14,51 @@ export function SideQuestDrawer({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="lectra-card w-full overflow-hidden rounded-2xl border border-violet-400/25 transition hover:border-violet-400/40">
+    <div
+      className="lectra-card relative w-full overflow-hidden rounded-2xl border transition"
+      style={{ borderColor: open ? "var(--plum-border)" : "var(--border-card)" }}
+    >
+      <span
+        aria-hidden
+        className="absolute bottom-0 left-0 top-0 w-1"
+        style={{ background: "var(--plum-bar)" }}
+      />
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-4 px-6 py-5 text-left outline-none transition-colors hover:bg-violet-500/[0.06] focus-visible:bg-violet-500/[0.09]"
+        className="group flex w-full items-center gap-4 py-5 pl-6 pr-6 text-left outline-none transition-colors hover:bg-[var(--plum-soft)]"
         aria-expanded={open}
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-violet-400/30 bg-violet-500/15 text-violet-300">
+        <span
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
+          style={{
+            borderColor: "var(--plum-border)",
+            backgroundColor: "var(--plum-soft)",
+            color: "var(--plum)",
+          }}
+        >
           <LifeBuoy size={20} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-violet-300/80">
+          <span
+            className="block text-xs font-semibold uppercase tracking-[0.12em]"
+            style={{ color: "var(--plum-ink)" }}
+          >
             Prerequisite Side-Quest
           </span>
-          <span className="study-prose mt-0.5 block font-medium text-violet-100">
+          <span className="study-prose mt-0.5 block font-medium text-[var(--text-primary)]">
             {cleanMathText(sideQuest.triggerLabel || "ยังไม่เก็ต? ปูพื้นฐานตรงนี้")}
           </span>
         </span>
         <motion.span
           animate={{ rotate: open ? 180 : 0 }}
           transition={{ type: "spring", stiffness: 360, damping: 28 }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-violet-400/25 bg-violet-500/[0.12] text-violet-200 transition-colors group-hover:bg-violet-500/20"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors"
+          style={{
+            borderColor: "var(--plum-border)",
+            backgroundColor: "var(--plum-soft)",
+            color: "var(--plum-ink)",
+          }}
         >
           <ChevronDown size={18} />
         </motion.span>
@@ -50,16 +73,24 @@ export function SideQuestDrawer({
             transition={{ duration: 0.26, ease: "easeInOut" }}
             className="overflow-hidden"
           >
-            <div className="space-y-4 border-t border-violet-400/15 bg-violet-500/[0.04] px-6 pb-6 pt-5 lg:px-7">
+            <div className="space-y-4 border-t border-[var(--border-divider)] bg-[var(--bg-card-subtle)] px-6 pb-6 pt-5 lg:px-8">
               {sideQuest.title && (
-                <h4 className="study-heading font-semibold text-white">
+                <h4 className="study-heading font-semibold text-[var(--text-primary)]">
                   {cleanMathText(sideQuest.title)}
                 </h4>
               )}
               <RichText text={sideQuest.explanation} />
               {sideQuest.takeaway && (
-                <div className="study-prose rounded-xl border border-violet-400/25 bg-violet-500/[0.12] px-4 py-3.5 text-violet-100">
-                  <span className="font-semibold text-violet-200">สรุปสั้นๆ: </span>
+                <div
+                  className="study-prose rounded-xl border px-4 py-3.5 text-[var(--text-primary)]"
+                  style={{
+                    borderColor: "var(--plum-border)",
+                    backgroundColor: "var(--plum-soft)",
+                  }}
+                >
+                  <span className="font-semibold" style={{ color: "var(--plum-ink)" }}>
+                    สรุปสั้นๆ:{" "}
+                  </span>
                   <InlineRich text={sideQuest.takeaway} />
                 </div>
               )}

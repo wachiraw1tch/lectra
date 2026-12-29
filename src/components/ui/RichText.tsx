@@ -128,16 +128,12 @@ export function stripLeadingBullet(text: string): string {
  */
 export function cleanMathText(text: string): string {
   if (!text) return text;
-  // Block math $$...$$
   let out = text.replace(/\$\$([^$]+)\$\$/g, (_, inner: string) => convertLatexInner(inner));
-  // Inline math $...$ (avoid matching currency like "$100 and $200")
   out = out.replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)\$/g, (full, inner: string) => {
-    // Reject likely currency ranges such as "$100 ... $200"
     if (/^\d[\d,.]*(\s+[a-zA-Z]{2,})/.test(inner)) return full;
     if (/^\d[\d,.]*$/.test(inner)) return full;
     return convertLatexInner(inner);
   });
-  // Bare math subscript tokens outside LaTeX like P_0, P_1, P_{10}, T_i (not snake_case like ready_queue)
   out = out.replace(
     /\b([A-Za-z])_(?:\{([0-9a-zA-Z]+)\}|([0-9]+|[ijkmn]))\b/g,
     (_, base: string, braced: string | undefined, single: string | undefined) =>
@@ -145,6 +141,9 @@ export function cleanMathText(text: string): string {
   );
   return out;
 }
+
+const INLINE_CODE_CLASS =
+  "study-code mx-0.5 inline-block max-w-full rounded-md [overflow-wrap:anywhere] border border-[var(--code-border)] bg-[var(--code-bg)] px-2 py-0.5 font-mono font-normal text-[var(--code-text)] shadow-[var(--code-shadow)]";
 
 function renderCodePillsAndMath(text: string, keyPrefix: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -155,10 +154,7 @@ function renderCodePillsAndMath(text: string, keyPrefix: string): ReactNode[] {
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) out.push(cleanMathText(text.slice(last, m.index)));
     out.push(
-      <code
-        key={`${keyPrefix}-c-${i++}`}
-        className="study-code mx-0.5 inline-block max-w-full rounded-md [overflow-wrap:anywhere] border border-indigo-300/30 bg-indigo-500/[0.16] px-2 py-0.5 font-mono font-normal text-indigo-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-      >
+      <code key={`${keyPrefix}-c-${i++}`} className={INLINE_CODE_CLASS}>
         {m[1]}
       </code>,
     );
@@ -171,8 +167,6 @@ function renderCodePillsAndMath(text: string, keyPrefix: string): ReactNode[] {
 /** Inline: **bold** (including nested `code` pills), *italic* (including nested `code`), `code`, and clean math/subscripts. No HTML injection. */
 function renderInline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
-  // Match top-level code spans first so raw asterisks inside code remain verbatim;
-  // allow nested `code` spans inside **bold** and *italic*.
   const re = /(`[^`]+`|\*\*(?:`[^`]+`|[^*]|\*(?!\*))+\*\*|\*[^*\s](?:`[^`]+`|[^*])*\*(?!\*))/g;
   let last = 0;
   let m: RegExpExecArray | null;
@@ -182,24 +176,21 @@ function renderInline(text: string): ReactNode[] {
     const tok = m[0];
     if (tok.startsWith("`")) {
       out.push(
-        <code
-          key={`c-${i++}`}
-          className="study-code mx-0.5 inline-block max-w-full rounded-md [overflow-wrap:anywhere] border border-indigo-300/30 bg-indigo-500/[0.16] px-2 py-0.5 font-mono text-indigo-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-        >
+        <code key={`c-${i++}`} className={INLINE_CODE_CLASS}>
           {tok.slice(1, -1)}
         </code>,
       );
     } else if (tok.startsWith("**")) {
       const idx = i++;
       out.push(
-        <strong key={`b-${idx}`} className="font-semibold text-white">
+        <strong key={`b-${idx}`} className="font-semibold text-[var(--text-primary)]">
           {renderCodePillsAndMath(tok.slice(2, -2), `b-${idx}`)}
         </strong>,
       );
     } else {
       const idx = i++;
       out.push(
-        <em key={`i-${idx}`} className="italic text-zinc-200">
+        <em key={`i-${idx}`} className="italic text-[var(--text-secondary)]">
           {renderCodePillsAndMath(tok.slice(1, -1), `i-${idx}`)}
         </em>,
       );
@@ -210,12 +201,18 @@ function renderInline(text: string): ReactNode[] {
   return out;
 }
 
-type Block = { kind: "p"; text: string } | { kind: "ul"; items: string[] };
+type Block =
+  | { kind: "p"; text: string }
+  | { kind: "ul"; items: string[] }
+  | { kind: "code"; lang?: string; code: string };
 
 function parseBlocks(src: string): Block[] {
   const blocks: Block[] = [];
   let para: string[] = [];
   let list: string[] | null = null;
+  let codeLines: string[] | null = null;
+  let codeLang: string | undefined;
+
   const flushPara = () => {
     if (para.length) blocks.push({ kind: "p", text: para.join(" ") });
     para = [];
@@ -224,21 +221,46 @@ function parseBlocks(src: string): Block[] {
     if (list) blocks.push({ kind: "ul", items: list });
     list = null;
   };
+  const flushCode = () => {
+    if (codeLines !== null) {
+      blocks.push({ kind: "code", lang: codeLang, code: codeLines.join("\n") });
+    }
+    codeLines = null;
+    codeLang = undefined;
+  };
+
   for (const raw of src.split("\n")) {
-    const line = raw.trim();
-    const bullet = /^[-*•–—]\s+(.*)$/.exec(line);
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("```")) {
+      if (codeLines !== null) {
+        flushCode();
+      } else {
+        flushPara();
+        flushList();
+        codeLang = trimmed.slice(3).trim() || undefined;
+        codeLines = [];
+      }
+      continue;
+    }
+    if (codeLines !== null) {
+      codeLines.push(raw);
+      continue;
+    }
+
+    const bullet = /^[-*•–—]\s+(.*)$/.exec(trimmed);
     if (bullet) {
       flushPara();
       const cleaned = stripLeadingBullet(bullet[1]);
       if (cleaned) (list ??= []).push(cleaned);
-    } else if (line === "") {
+    } else if (trimmed === "") {
       flushPara();
       flushList();
     } else {
       flushList();
-      para.push(line);
+      para.push(trimmed);
     }
   }
+  flushCode();
   flushPara();
   flushList();
   return blocks;
@@ -247,15 +269,25 @@ function parseBlocks(src: string): Block[] {
 export function RichText({ text, className = "" }: { text: string; className?: string }) {
   const blocks = parseBlocks(text);
   return (
-    <div className={`study-prose space-y-3.5 text-zinc-200 ${className}`}>
+    <div className={`study-prose space-y-3.5 text-[var(--text-primary)] ${className}`}>
       {blocks.map((b, i) =>
         b.kind === "p" ? (
           <p key={i}>{renderInline(b.text)}</p>
+        ) : b.kind === "code" ? (
+          <pre
+            key={i}
+            className="study-code overflow-x-auto rounded-xl border border-[var(--codeblock-border)] bg-[var(--codeblock-bg)] px-4 py-3.5 font-mono text-[var(--codeblock-text)]"
+          >
+            <code>{b.code}</code>
+          </pre>
         ) : (
           <ul key={i} className="space-y-2.5">
             {b.items.map((it, k) => (
               <li key={k} className="flex gap-3">
-                <span className="mt-[0.72em] h-2 w-2 shrink-0 rounded-full bg-indigo-400/80" />
+                <span
+                  className="mt-[0.72em] h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: "var(--accent)", opacity: 0.78 }}
+                />
                 <span>
                   <Fragment>{renderInline(it)}</Fragment>
                 </span>

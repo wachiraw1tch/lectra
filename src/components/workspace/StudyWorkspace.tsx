@@ -88,16 +88,20 @@ export function StudyWorkspace({
           {view === "study" ? (
             <>
               {activeModuleIndex === 0 && lesson.overview && (
-                <div className="lectra-card relative mb-7 w-full overflow-hidden rounded-2xl border border-white/[0.08] p-5 pl-6 lg:p-6 lg:pl-7">
+                <div className="lectra-card relative mb-7 w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-5 pl-6 lg:p-6 lg:pl-7">
                   <span
                     aria-hidden
-                    className="absolute bottom-0 left-0 top-0 w-1 bg-gradient-to-b from-indigo-400 via-violet-400 to-sky-400/70"
+                    className="absolute bottom-0 left-0 top-0 w-1"
+                    style={{ background: "var(--accent)" }}
                   />
-                  <div className="study-badge mb-2 inline-flex items-center gap-1.5 font-semibold uppercase tracking-[0.12em] text-indigo-300">
-                    <BookOpen size={14} />
+                  <div
+                    className="study-badge mb-2 inline-flex items-center gap-1.5 font-semibold uppercase tracking-[0.12em]"
+                    style={{ color: "var(--accent-ink)" }}
+                  >
+                    <BookOpen size={14} style={{ color: "var(--accent)" }} />
                     ภาพรวมบทเรียน / Lesson Overview
                   </div>
-                  <RichText text={lesson.overview} className="text-zinc-200" />
+                  <RichText text={lesson.overview} />
                 </div>
               )}
               <ModuleStage

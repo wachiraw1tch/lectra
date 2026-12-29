@@ -227,19 +227,19 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
     setPlaying(true);
   };
 
-  const trackGradient = goingRight
-    ? "bg-gradient-to-r from-indigo-400 via-violet-400 to-emerald-400/80"
-    : "bg-gradient-to-l from-indigo-400 via-violet-400 to-emerald-400/80";
-
   return (
     <div className="space-y-5">
       {/* Interactive Stage Canvas */}
-      <div className="lectra-stage-grid relative w-full overflow-hidden rounded-2xl border border-white/[0.08] px-4 pb-7 pt-20">
+      <div className="lectra-stage-grid relative w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] px-4 pb-7 pt-20">
         <div className="relative flex w-full items-start justify-evenly">
           {/* Base connector rail kept strictly at z-0 behind opaque z-10 node icon boxes */}
           <div
-            className="pointer-events-none absolute top-8 z-0 h-[2px] rounded-full bg-white/[0.1]"
-            style={{ left: `${50 / Math.max(n, 1)}%`, right: `${50 / Math.max(n, 1)}%` }}
+            className="pointer-events-none absolute top-8 z-0 h-[2px] rounded-full"
+            style={{
+              left: `${50 / Math.max(n, 1)}%`,
+              right: `${50 / Math.max(n, 1)}%`,
+              backgroundColor: "var(--step-rail)",
+            }}
           />
 
           {/* Illuminated directional edge + arrowhead (strictly z-0 so it never bleeds behind icons) */}
@@ -256,8 +256,12 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
                 transition={{ duration: TRANSIT_DURATION_S, ease: [0.22, 1, 0.36, 1] }}
-                style={{ transformOrigin: goingRight ? "left center" : "right center" }}
-                className={`h-[2.5px] w-full rounded-full ${trackGradient} shadow-[0_0_12px_rgba(99,102,241,0.75)]`}
+                style={{
+                  transformOrigin: goingRight ? "left center" : "right center",
+                  background: goingRight ? "var(--step-edge-right)" : "var(--step-edge-left)",
+                  boxShadow: "var(--step-edge-shadow)",
+                }}
+                className="h-[2.5px] w-full rounded-full"
               />
 
               {/* Crisp directional chevron pointing into Receiver (offset cleanly outside 64px box) */}
@@ -265,8 +269,14 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
                 initial={{ opacity: 0, scale: 0.6 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ delay: 0.3, duration: 0.25 }}
-                style={goingRight ? { right: 40 } : { left: 40 }}
-                className="absolute top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full border border-emerald-400/45 bg-[#0c1018] text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.5)]"
+                style={{
+                  ...(goingRight ? { right: 40 } : { left: 40 }),
+                  backgroundColor: "var(--step-chevron-bg)",
+                  borderColor: "var(--step-chevron-border)",
+                  color: "var(--step-chevron-text)",
+                  boxShadow: "var(--step-chevron-shadow)",
+                }}
+                className="absolute top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full border"
               >
                 {goingRight ? (
                   <ChevronRight size={13} strokeWidth={2.75} />
@@ -288,30 +298,61 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
             const badge = badges[nodeIdx];
             const showCornerTag = Boolean(Icon && sharedIcons.has(Icon));
 
-            // Solid opaque base (#0d0f18) guarantees the z-0 track stops cleanly at every box border.
-            const borderAndText = isSender
-              ? "border-indigo-400/85 text-indigo-50"
+            const boxStyle = isSender
+              ? {
+                  borderColor: "var(--step-sender-border)",
+                  color: "var(--step-sender-text)",
+                  boxShadow: "var(--step-sender-shadow)",
+                }
               : isReceiver
-                ? "border-emerald-400/55 text-emerald-100"
+                ? {
+                    borderColor: "var(--step-receiver-border)",
+                    color: "var(--step-receiver-text)",
+                    boxShadow: "var(--step-receiver-shadow)",
+                  }
                 : isVia
-                  ? "border-violet-400/40 text-violet-200/90"
-                  : "border-white/[0.1] text-zinc-400 group-hover:border-white/25 group-hover:text-zinc-200";
+                  ? {
+                      borderColor: "var(--step-via-border)",
+                      color: "var(--step-via-text)",
+                      boxShadow: "var(--step-via-shadow)",
+                    }
+                  : {
+                      borderColor: "var(--border-strong)",
+                      color: "var(--text-secondary)",
+                      boxShadow: "var(--step-idle-shadow)",
+                    };
 
-            const innerTint = isSender
-              ? "bg-gradient-to-b from-indigo-500/35 to-indigo-500/15"
+            const innerTintStyle = isSender
+              ? { background: "var(--step-sender-tint)" }
               : isReceiver
-                ? "bg-gradient-to-b from-emerald-500/20 to-emerald-500/[0.07]"
+                ? { background: "var(--step-receiver-tint)" }
                 : isVia
-                  ? "bg-gradient-to-b from-violet-500/[0.16] to-violet-500/[0.05]"
-                  : "bg-[#12141f] group-hover:bg-[#171a28]";
+                  ? { background: "var(--step-via-tint)" }
+                  : { background: "var(--bg-node-idle)" };
 
-            const cornerTone = isSender
-              ? "border-indigo-300/70 bg-indigo-500 text-white"
+            const cornerStyle = isSender
+              ? {
+                  borderColor: "var(--step-sender-corner-border)",
+                  backgroundColor: "var(--step-sender-corner-bg)",
+                  color: "var(--step-sender-corner-text)",
+                }
               : isReceiver
-                ? "border-emerald-300/70 bg-emerald-500 text-zinc-950"
+                ? {
+                    borderColor: "var(--step-receiver-corner-border)",
+                    backgroundColor: "var(--step-receiver-corner-bg)",
+                    color: "var(--step-receiver-corner-text)",
+                  }
                 : isVia
-                  ? "border-violet-300/45 bg-violet-500/70 text-white"
-                  : "border-white/15 bg-[#1b1f30] text-zinc-200";
+                  ? {
+                      borderColor: "var(--step-via-tag-border)",
+                      backgroundColor: "var(--step-via-tag-bg)",
+                      color: "var(--step-via-tag-text)",
+                    }
+                  : {
+                      borderColor: "var(--border-strong)",
+                      backgroundColor: "var(--bg-card)",
+                      color: "var(--text-secondary)",
+                    };
 
             return (
               <button
@@ -320,42 +361,34 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
                 onClick={() => handleNodeClick(node.id)}
                 className="group relative z-10 flex flex-1 flex-col items-center gap-2 px-2"
               >
+                {/* Solid opaque base (--bg-node: #FFFFFF in Paper, #0B0D15 in Midnight) at z-10 guarantees z-0 rails never bleed behind icons */}
                 <motion.div
                   key={isVia ? `via-${node.id}-${safeIdx}` : `node-${node.id}`}
                   animate={
                     isVia
-                      ? {
-                          scale: [1, 1.07, 1.02],
-                          boxShadow: [
-                            "inset 0 1px 0 rgba(255,255,255,0.06)",
-                            "0 0 0 2.5px rgba(167,139,250,0.42), 0 0 24px -4px rgba(139,92,246,0.55)",
-                            "0 0 0 1.5px rgba(167,139,250,0.22), 0 0 14px -6px rgba(139,92,246,0.3)",
-                          ],
-                        }
-                      : {
-                          scale: isSender ? 1.08 : isReceiver ? 1.05 : 1,
-                          boxShadow: isSender
-                            ? "0 0 0 3px rgba(129,140,248,0.34), 0 0 34px -4px rgba(99,102,241,0.72)"
-                            : isReceiver
-                              ? "0 0 0 2.5px rgba(52,211,153,0.28), 0 0 24px -4px rgba(16,185,129,0.45)"
-                              : "inset 0 1px 0 rgba(255,255,255,0.06)",
-                        }
+                      ? { scale: [1, 1.07, 1.02] }
+                      : { scale: isSender ? 1.08 : isReceiver ? 1.05 : 1 }
                   }
                   transition={
                     isVia
                       ? { duration: 0.55, delay: viaPulseDelay, ease: "easeOut" }
                       : { type: "spring", stiffness: 340, damping: 24 }
                   }
-                  className={`relative z-10 flex h-16 items-center justify-center rounded-2xl border bg-[#0b0d15] transition-colors duration-200 ${
+                  style={{
+                    backgroundColor: "var(--bg-node)",
+                    ...boxStyle,
+                  }}
+                  className={`relative z-10 flex h-16 items-center justify-center rounded-2xl border-[1.5px] transition-[box-shadow,border-color,color] duration-200 ${
                     Icon
                       ? "w-16"
                       : "min-w-16 whitespace-nowrap px-3.5 font-mono text-base font-semibold tracking-tight"
-                  } ${borderAndText}`}
+                  }`}
                 >
                   {/* Opaque-backed inner tint layer so z-0 track never shows through translucent tints */}
                   <span
                     aria-hidden
-                    className={`pointer-events-none absolute inset-0 rounded-[15px] transition-colors duration-200 ${innerTint}`}
+                    style={innerTintStyle}
+                    className="pointer-events-none absolute inset-0 rounded-[14px] transition-colors duration-200"
                   />
 
                   <span className="relative z-10 flex items-center justify-center">
@@ -368,7 +401,8 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
 
                   {showCornerTag && (
                     <span
-                      className={`absolute -right-2 -top-2 z-20 rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none shadow-sm transition-colors duration-200 ${cornerTone}`}
+                      style={cornerStyle}
+                      className="absolute -right-2 -top-2 z-20 rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none shadow-sm transition-colors duration-200"
                     >
                       {badge}
                     </span>
@@ -378,8 +412,18 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
                 {/* Fixed-height Sender / VIA / Receiver indicator slot */}
                 <div className="flex h-5 items-center justify-center">
                   {isSender && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/40 bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-200">
-                      <span className="h-1.5 w-1.5 rounded-full bg-indigo-300" />
+                    <span
+                      style={{
+                        borderColor: "var(--step-sender-tag-border)",
+                        backgroundColor: "var(--step-sender-tag-bg)",
+                        color: "var(--step-sender-tag-text)",
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: "var(--step-sender-dot)" }}
+                      />
                       {phase === "local" ? "Active" : "Sender"}
                     </span>
                   )}
@@ -389,32 +433,45 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
                       initial={{ opacity: 0, scale: 0.9 }}
                       animate={{ opacity: 1, scale: 1 }}
                       transition={{ delay: viaPulseDelay, duration: 0.25 }}
-                      className="inline-flex items-center rounded-full border border-violet-400/25 bg-violet-500/[0.1] px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-violet-300/85"
+                      style={{
+                        borderColor: "var(--step-via-tag-border)",
+                        backgroundColor: "var(--step-via-tag-bg)",
+                        color: "var(--step-via-tag-text)",
+                      }}
+                      className="inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider"
                     >
                       VIA
                     </motion.span>
                   )}
                   {isReceiver && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-200">
+                    <span
+                      style={{
+                        borderColor: "var(--step-receiver-tag-border)",
+                        backgroundColor: "var(--step-receiver-tag-bg)",
+                        color: "var(--step-receiver-tag-text)",
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
+                    >
                       Receiver
                     </span>
                   )}
                 </div>
 
                 <span
-                  className={`study-node-label text-center font-semibold transition-colors ${
-                    isSender
-                      ? "text-white"
+                  className="study-node-label text-center font-semibold transition-colors"
+                  style={{
+                    color: isSender
+                      ? "var(--text-primary)"
                       : isReceiver
-                        ? "text-emerald-100"
+                        ? "var(--step-receiver-text)"
                         : isVia
-                          ? "text-violet-100/90"
-                          : "text-zinc-200 group-hover:text-white"
-                  }`}
+                          ? "var(--step-via-text)"
+                          : "var(--text-primary)",
+                  }}
                 >
                   {cleanMathText(node.label)}
                 </span>
-                <span className="study-node-sublabel text-center text-zinc-400">
+                <span className="study-node-sublabel text-center text-[var(--text-secondary)]">
                   {cleanMathText(node.role)}
                 </span>
               </button>
@@ -443,18 +500,23 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
               className="pointer-events-none absolute -top-13 z-20 -translate-x-1/2"
             >
               <div
-                className={`study-badge inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1 font-mono font-semibold text-white shadow-[0_6px_22px_-2px_rgba(99,102,241,0.65)] ${
-                  isTransit
-                    ? "border-emerald-300/45 bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500/90"
-                    : "border-indigo-300/50 bg-gradient-to-r from-indigo-500 to-violet-500"
-                }`}
+                style={{
+                  background: isTransit
+                    ? "var(--step-packet-transit-bg)"
+                    : "var(--step-packet-ready-bg)",
+                  borderColor: isTransit
+                    ? "var(--step-packet-transit-border)"
+                    : "var(--step-packet-ready-border)",
+                  boxShadow: "var(--step-packet-shadow)",
+                }}
+                className="study-badge inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1 font-mono font-semibold text-[var(--text-on-accent)]"
               >
                 {isTransit && !goingRight && (
-                  <ArrowLeft size={14} strokeWidth={2.5} className="shrink-0 text-white" />
+                  <ArrowLeft size={14} strokeWidth={2.5} className="shrink-0" />
                 )}
                 <span>{cleanMathText(step.packetLabel)}</span>
                 {isTransit && goingRight && (
-                  <ArrowRight size={14} strokeWidth={2.5} className="shrink-0 text-white" />
+                  <ArrowRight size={14} strokeWidth={2.5} className="shrink-0" />
                 )}
               </div>
             </motion.div>
@@ -470,63 +532,106 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.22 }}
-          className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0b12]/80 p-5 pl-6 lg:p-6 lg:pl-7"
+          className="lectra-inset relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] p-5 pl-6 lg:p-6 lg:pl-7"
         >
           <span
             aria-hidden
-            className={`absolute bottom-0 left-0 top-0 w-1 transition-colors duration-300 ${
-              isTransit
-                ? "bg-gradient-to-b from-indigo-400 via-violet-400 to-emerald-400"
-                : "bg-gradient-to-b from-indigo-400 to-violet-500"
-            }`}
+            style={{
+              background: isTransit
+                ? "var(--step-explain-bar-transit)"
+                : "var(--step-explain-bar-ready)",
+            }}
+            className="absolute bottom-0 left-0 top-0 w-1 transition-colors duration-300"
           />
 
           <div className="mb-2 flex flex-wrap items-center gap-2.5">
-            <span className="study-badge font-mono font-semibold uppercase tracking-wider text-indigo-300">
+            <span
+              className="study-badge font-mono font-semibold uppercase tracking-wider"
+              style={{ color: "var(--accent-ink)" }}
+            >
               Step {safeIdx + 1} / {totalFrames}
             </span>
 
             {isReady && (
-              <span className="study-badge inline-flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/12 px-3 py-0.5 font-medium text-indigo-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-300" />
+              <span
+                style={{
+                  borderColor: "var(--step-sender-tag-border)",
+                  backgroundColor: "var(--step-sender-tag-bg)",
+                  color: "var(--step-sender-tag-text)",
+                }}
+                className="study-badge inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-medium"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: "var(--step-sender-dot)" }}
+                />
                 เตรียมที่ {fromLabel}
               </span>
             )}
 
             {isTransit && (
               <span
-                className={`study-badge inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-medium transition-colors duration-300 ${
+                style={
                   hasArrived
-                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
-                    : "border-indigo-400/35 bg-indigo-500/15 text-indigo-100"
-                }`}
+                    ? {
+                        borderColor: "var(--success-border)",
+                        backgroundColor: "var(--success-soft)",
+                        color: "var(--success-ink)",
+                      }
+                    : {
+                        borderColor: "var(--step-sender-tag-border)",
+                        backgroundColor: "var(--step-sender-tag-bg)",
+                        color: "var(--step-sender-tag-text)",
+                      }
+                }
+                className="study-badge inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-medium transition-colors duration-300"
               >
                 {hasArrived ? (
-                  <Check size={13} strokeWidth={2.75} className="shrink-0 text-emerald-300" />
+                  <Check
+                    size={13}
+                    strokeWidth={2.75}
+                    className="shrink-0"
+                    style={{ color: "var(--success)" }}
+                  />
                 ) : (
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-300" />
+                  <span
+                    className="h-1.5 w-1.5 animate-pulse rounded-full"
+                    style={{ backgroundColor: "var(--step-sender-dot)" }}
+                  />
                 )}
                 {hasArrived ? "ส่งถึง:" : "กำลังส่ง:"} {fromLabel} → {toLabel}
               </span>
             )}
 
             {phase === "local" && (
-              <span className="study-badge inline-flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/12 px-3 py-0.5 font-medium text-indigo-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-300" />
+              <span
+                style={{
+                  borderColor: "var(--step-sender-tag-border)",
+                  backgroundColor: "var(--step-sender-tag-bg)",
+                  color: "var(--step-sender-tag-text)",
+                }}
+                className="study-badge inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-medium"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: "var(--step-sender-dot)" }}
+                />
                 {fromLabel}
               </span>
             )}
           </div>
 
-          <h4 className="study-heading font-semibold text-white">{cleanMathText(step.title)}</h4>
-          <p className="study-prose mt-2 text-zinc-200">
+          <h4 className="study-heading font-semibold text-[var(--text-primary)]">
+            {cleanMathText(step.title)}
+          </h4>
+          <p className="study-prose mt-2 text-[var(--text-primary)]">
             <InlineRich text={step.description} />
           </p>
         </motion.div>
       </AnimatePresence>
 
       {/* Tactile Playback Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-black/25 px-4 py-3">
+      <div className="lectra-inset flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] px-4 py-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {frames.map((f, i) => (
             <button
@@ -534,14 +639,18 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
               type="button"
               aria-label={`Go to step ${i + 1}`}
               onClick={() => jumpToFrame(i)}
+              style={{
+                background:
+                  i === safeIdx
+                    ? f.phase === "transit"
+                      ? "var(--step-dot-active-transit)"
+                      : "var(--step-dot-active)"
+                    : i < safeIdx
+                      ? "var(--step-dot-past)"
+                      : "var(--step-dot-future)",
+              }}
               className={`h-2 rounded-full transition-all duration-200 ${
-                i === safeIdx
-                  ? f.phase === "transit"
-                    ? "w-7 bg-gradient-to-r from-indigo-400 to-emerald-400"
-                    : "w-7 bg-gradient-to-r from-indigo-400 to-violet-400"
-                  : i < safeIdx
-                    ? "w-2 bg-indigo-400/45 hover:bg-indigo-300/70"
-                    : "w-2 bg-white/15 hover:bg-white/35"
+                i === safeIdx ? "w-7" : "w-2 hover:opacity-80"
               }`}
             />
           ))}
@@ -561,7 +670,7 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
           <button
             type="button"
             onClick={togglePlay}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-4 py-2 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_4px_16px_-4px_rgba(99,102,241,0.6)] transition hover:brightness-110 active:scale-[0.98]"
+            className="lectra-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition active:scale-[0.98]"
           >
             {playing ? (
               <>
@@ -611,7 +720,7 @@ function CtrlBtn({
       disabled={disabled}
       aria-label={label}
       title={label}
-      className="flex items-center gap-1 rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2 text-sm text-zinc-300 transition hover:border-white/20 hover:bg-white/[0.1] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-white/[0.1] disabled:hover:bg-white/[0.04]"
+      className="flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-sm text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-[var(--border-subtle)] disabled:hover:bg-[var(--bg-card)]"
     >
       {children}
     </button>

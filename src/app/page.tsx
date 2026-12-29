@@ -18,6 +18,12 @@ import {
   saveStudyFontSize,
   type StudyFontSize,
 } from "@/lib/storage";
+import {
+  DEFAULT_LECTRA_THEME,
+  loadLectraTheme,
+  saveLectraTheme,
+  type LectraTheme,
+} from "@/lib/theme";
 import { DEMO_LESSON } from "@/lib/demo/httpTcpLesson";
 import { renderPdfRangeToImages } from "@/lib/pdf/renderSlides";
 import {
@@ -66,6 +72,7 @@ export default function Home() {
   const [genStatus, setGenStatus] = useState<GenerationStatus | null>(null);
   const [bgStatus, setBgStatus] = useState<BackgroundBatchStatus | null>(null);
   const [fontSize, setFontSize] = useState<StudyFontSize>(DEFAULT_STUDY_FONT_SIZE);
+  const [theme, setTheme] = useState<LectraTheme>(DEFAULT_LECTRA_THEME);
   const abortRef = useRef<AbortController | null>(null);
   const batchSessionRef = useRef<ActiveBatchSession | null>(null);
 
@@ -73,8 +80,10 @@ export default function Home() {
   useEffect(() => {
     const stored = loadStoredWorkspace();
     const savedFontSize = loadStudyFontSize();
+    const savedTheme = loadLectraTheme();
     /* eslint-disable react-hooks/set-state-in-effect */
     setFontSize(savedFontSize);
+    setTheme(savedTheme);
     if (stored) {
       setWs(stored);
       setPhase("workspace");
@@ -89,9 +98,19 @@ export default function Home() {
     document.documentElement.style.setProperty("--lectra-font-size", `${fontSize}px`);
   }, [fontSize]);
 
+  // Sync data-theme attribute whenever theme changes.
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
   const handleFontSizeChange = useCallback((next: StudyFontSize) => {
     setFontSize(next);
     saveStudyFontSize(next);
+  }, []);
+
+  const handleThemeChange = useCallback((next: LectraTheme) => {
+    setTheme(next);
+    saveLectraTheme(next);
   }, []);
 
   // Abort any in-flight generation on unmount.
@@ -463,10 +482,12 @@ export default function Home() {
   return (
     <div className="min-h-screen">
       <Navbar
-        mode={ws?.lesson.mode}
+        mode={phase === "workspace" ? ws?.lesson.mode : undefined}
         isDemo={phase === "workspace" ? ws?.isDemo : false}
         fontSize={phase === "workspace" ? fontSize : undefined}
         onFontSizeChange={phase === "workspace" ? handleFontSizeChange : undefined}
+        theme={theme}
+        onThemeChange={handleThemeChange}
         onClear={phase === "workspace" ? clearAll : undefined}
       />
       {phase === "hydrating" && null}

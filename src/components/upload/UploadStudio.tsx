@@ -88,31 +88,36 @@ export function UploadStudio({
 
   return (
     <div className="mx-auto w-full max-w-4xl px-5 py-10 sm:px-6 md:py-16">
-      {/* Studio Hero */}
+      {/* Editorial Studio Hero */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: "easeOut" }}
         className="mb-10 text-center"
       >
-        <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/25 bg-indigo-500/[0.09] px-3.5 py-1 text-xs font-medium text-indigo-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
-          <Sparkles size={12} className="text-indigo-300" />
+        <div
+          className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-semibold"
+          style={{
+            borderColor: "var(--accent-border)",
+            backgroundColor: "var(--accent-soft)",
+            color: "var(--accent-ink)",
+          }}
+        >
+          <Sparkles size={12} style={{ color: "var(--accent)" }} />
           AI Tutor Studio for Lecture Slides
         </div>
 
-        <h1 className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl md:text-5xl">
+        <h1 className="mt-5 text-3xl font-bold tracking-tight text-[var(--text-primary)] sm:text-4xl md:text-5xl">
           Turn static PDFs into{" "}
-          <span className="bg-gradient-to-r from-indigo-300 via-violet-300 to-sky-300 bg-clip-text text-transparent">
-            interactive mastery
-          </span>
+          <span style={{ color: "var(--accent)" }}>interactive mastery</span>
         </h1>
 
-        <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+        <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
           Upload your lecture slides. Lectra unpacks every concept, bridges missing prerequisites,
           animates how systems work, and reinforces retention with active recall.
         </p>
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs text-zinc-400">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[var(--text-secondary)]">
           {[
             { icon: Layers, text: "Interactive visualizers" },
             { icon: WandSparkles, text: "Step-by-step worked examples" },
@@ -120,21 +125,22 @@ export function UploadStudio({
           ].map(({ icon: Icon, text }) => (
             <span
               key={text}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.025] px-3 py-1"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1"
+              style={{ boxShadow: "var(--shadow-control)" }}
             >
-              <Icon size={12} className="text-indigo-300/80" />
+              <Icon size={12} style={{ color: "var(--accent)" }} />
               {text}
             </span>
           ))}
         </div>
       </motion.div>
 
-      {/* Main Studio Card */}
+      {/* Main Editorial Studio Card */}
       <motion.div
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, delay: 0.06, ease: "easeOut" }}
-        className="lectra-card space-y-8 rounded-3xl border border-white/[0.09] p-6 sm:p-9"
+        className="lectra-card space-y-8 rounded-3xl border border-[var(--border-card)] p-6 sm:p-9"
       >
         {/* Step 1: PDF Dropzone */}
         <div>
@@ -159,24 +165,38 @@ export function UploadStudio({
               setDragging(false);
               handleFile(e.dataTransfer.files[0]);
             }}
-            className={`lectra-stage-grid group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-10 text-center outline-none transition duration-200 focus-visible:border-indigo-400/70 focus-visible:ring-4 focus-visible:ring-indigo-500/15 ${
-              dragging
-                ? "border-indigo-400 bg-indigo-500/[0.12] ring-4 ring-indigo-500/15"
+            className="lectra-stage-grid group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-[1.5px] border-dashed px-6 py-10 text-center outline-none transition duration-200 hover:border-[var(--accent)]"
+            style={{
+              borderColor: dragging
+                ? "var(--accent)"
                 : file
-                  ? "border-emerald-400/35 hover:border-emerald-400/55"
-                  : "border-white/[0.14] hover:border-indigo-400/50 hover:bg-white/[0.02]"
-            }`}
+                  ? "var(--success-border)"
+                  : "var(--border-strong)",
+              backgroundColor: dragging ? "var(--accent-soft)" : undefined,
+            }}
           >
             {file ? (
               <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:justify-between sm:text-left">
                 <div className="flex items-center gap-3.5">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-300">
+                  <div
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border"
+                    style={{
+                      borderColor: "var(--success-border)",
+                      backgroundColor: "var(--success-soft)",
+                      color: "var(--success)",
+                    }}
+                  >
                     <FileText size={22} />
                   </div>
                   <div className="min-w-0">
-                    <div className="truncate text-base font-semibold text-white">{file.name}</div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                      <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <div className="truncate text-base font-semibold text-[var(--text-primary)]">
+                      {file.name}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                      <span
+                        className="inline-flex items-center gap-1 font-medium"
+                        style={{ color: "var(--success-ink)" }}
+                      >
                         <Check size={12} /> Ready
                       </span>
                       <span>·</span>
@@ -184,22 +204,32 @@ export function UploadStudio({
                     </div>
                   </div>
                 </div>
-                <span className="rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-zinc-300 transition group-hover:border-white/25 group-hover:text-white">
+                <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition group-hover:border-[var(--border-strong)] group-hover:text-[var(--text-primary)]">
                   Replace PDF
                 </span>
               </div>
             ) : (
               <>
-                <div className="mb-3.5 flex h-13 w-13 items-center justify-center rounded-2xl border border-indigo-400/25 bg-indigo-500/[0.12] text-indigo-300 shadow-[0_0_24px_-4px_rgba(99,102,241,0.45)] transition duration-200 group-hover:scale-105 group-hover:border-indigo-400/45">
+                <div
+                  className="mb-3.5 flex h-13 w-13 items-center justify-center rounded-2xl border transition duration-200 group-hover:scale-105"
+                  style={{
+                    borderColor: "var(--accent-border)",
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--accent)",
+                  }}
+                >
                   <UploadCloud size={24} />
                 </div>
-                <div className="text-base font-semibold text-zinc-100">
+                <div className="text-base font-semibold text-[var(--text-primary)]">
                   Drop your lecture PDF here, or{" "}
-                  <span className="text-indigo-300 underline decoration-indigo-400/40 underline-offset-4">
+                  <span
+                    className="underline decoration-1 underline-offset-4"
+                    style={{ color: "var(--accent)" }}
+                  >
                     browse files
                   </span>
                 </div>
-                <p className="mt-1.5 text-xs text-zinc-500">
+                <p className="mt-1.5 text-xs text-[var(--text-muted)]">
                   Pages render locally in your browser · Supports diagrams, formulas &amp; tables
                 </p>
               </>
@@ -214,7 +244,7 @@ export function UploadStudio({
           </div>
 
           {file && (
-            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/[0.07] bg-black/30 px-4 py-3">
+            <div className="lectra-inset mt-3.5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] px-4 py-3">
               <div className="flex items-center gap-3">
                 <NumberField
                   label="From"
@@ -223,17 +253,17 @@ export function UploadStudio({
                   min={1}
                   max={pageCount}
                 />
-                <span className="pt-4 text-zinc-600">→</span>
+                <span className="pt-4 text-[var(--text-muted)]">→</span>
                 <NumberField label="To" value={end} onChange={clampEnd} min={1} max={pageCount} />
               </div>
 
-              <div className="text-xs leading-relaxed text-zinc-400 sm:text-right">
-                <span className="font-semibold text-zinc-200">
+              <div className="text-xs leading-relaxed text-[var(--text-secondary)] sm:text-right">
+                <span className="font-semibold text-[var(--text-primary)]">
                   {count} slide{count > 1 ? "s" : ""}
                 </span>{" "}
                 selected (max {MAX_PAGES})
                 {batchCount > 1 && (
-                  <div className="mt-0.5 text-zinc-500">
+                  <div className="mt-0.5 text-[var(--text-muted)]">
                     Fast start: first {FIRST_BATCH_SIZE} slides, then {batchCount - 1} background
                     batch{batchCount - 1 > 1 ? "es" : ""} of up to {activeBatchSize}
                   </div>
@@ -251,7 +281,7 @@ export function UploadStudio({
               active={mode === "exam_focus"}
               onClick={() => setMode("exam_focus")}
               icon={<BookOpenCheck size={18} />}
-              accent="sky"
+              tone="info"
               badge="Fast"
               title="Exam Focus"
               desc="High-yield core bullets and essential gap fills built for rapid revision."
@@ -260,7 +290,7 @@ export function UploadStudio({
               active={mode === "deep_mastery"}
               onClick={() => setMode("deep_mastery")}
               icon={<FlaskConical size={18} />}
-              accent="violet"
+              tone="accent"
               badge="Tutor Grade"
               title="Deep Mastery"
               desc="Full slide teaching, intuitive analogies, worked examples & exam pitfalls."
@@ -270,11 +300,11 @@ export function UploadStudio({
 
         {/* Step 3: Language Segmented Control */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            <Languages size={14} className="text-indigo-300" />
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+            <Languages size={14} style={{ color: "var(--accent)" }} />
             Explanation Language
           </div>
-          <div className="inline-flex rounded-xl border border-white/[0.08] bg-black/40 p-1">
+          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-segmented-track)] p-1">
             {(
               [
                 ["th_en", "Thai + English terms"],
@@ -288,14 +318,17 @@ export function UploadStudio({
                   type="button"
                   onClick={() => setLang(value)}
                   className={`relative rounded-lg px-4 py-2 text-sm font-medium transition ${
-                    active ? "text-white" : "text-zinc-400 hover:text-zinc-200"
+                    active
+                      ? "text-[var(--text-primary)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="upload-lang-thumb"
                       transition={{ type: "spring", stiffness: 440, damping: 32 }}
-                      className="absolute inset-0 rounded-lg border border-indigo-400/40 bg-indigo-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                      className="absolute inset-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-segmented-active)]"
+                      style={{ boxShadow: "var(--shadow-control)" }}
                     />
                   )}
                   <span className="relative z-10">{label}</span>
@@ -307,18 +340,29 @@ export function UploadStudio({
 
         {/* Error Alert */}
         {shownError && (
-          <div className="flex gap-3 rounded-2xl border border-rose-400/25 bg-rose-500/[0.09] p-4 text-sm">
-            <AlertTriangle size={18} className="mt-0.5 shrink-0 text-rose-300" />
+          <div
+            className="flex gap-3 rounded-2xl border p-4 text-sm"
+            style={{
+              borderColor: "var(--danger-border)",
+              backgroundColor: "var(--danger-soft)",
+            }}
+          >
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" style={{ color: "var(--danger)" }} />
             <div>
-              <div className="font-semibold text-rose-100">{shownError.error}</div>
+              <div className="font-semibold" style={{ color: "var(--danger-ink)" }}>
+                {shownError.error}
+              </div>
               {"hint" in shownError && shownError.hint && (
-                <div className="mt-1 leading-relaxed text-rose-200/75">{shownError.hint}</div>
+                <div className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                  {shownError.hint}
+                </div>
               )}
               {shownError.code === "MISSING_API_KEY" && (
                 <button
                   type="button"
                   onClick={onDemo}
-                  className="mt-2 text-xs font-semibold text-amber-300 underline underline-offset-4 hover:text-amber-200"
+                  className="mt-2 text-xs font-semibold underline underline-offset-4"
+                  style={{ color: "var(--accent-ink)" }}
                 >
                   Try the interactive demo lesson instead →
                 </button>
@@ -328,7 +372,7 @@ export function UploadStudio({
         )}
 
         {/* Action Row */}
-        <div className="flex flex-col gap-3 border-t border-white/[0.07] pt-6 sm:flex-row">
+        <div className="flex flex-col gap-3 border-t border-[var(--border-divider)] pt-6 sm:flex-row">
           <button
             type="button"
             disabled={!file}
@@ -336,7 +380,7 @@ export function UploadStudio({
               file &&
               onGenerate({ file, startPage: start, endPage: end, mode, languagePref: lang })
             }
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-indigo-500 to-violet-500 px-6 py-3.5 text-sm font-semibold text-white outline-none shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_24px_-6px_rgba(99,102,241,0.55)] transition hover:-translate-y-px hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_12px_30px_-6px_rgba(99,102,241,0.7)] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-indigo-300/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#10121b] active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:translate-y-0"
+            className="lectra-btn-primary flex flex-1 items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-semibold outline-none transition hover:-translate-y-px active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:translate-y-0"
           >
             <WandSparkles size={16} />
             Generate Interactive Lesson
@@ -345,9 +389,14 @@ export function UploadStudio({
           <button
             type="button"
             onClick={onDemo}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-400/30 bg-amber-500/[0.09] px-5 py-3.5 text-sm font-semibold text-amber-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition hover:border-amber-400/50 hover:bg-amber-500/[0.16] hover:text-amber-100 active:scale-[0.99]"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border px-5 py-3.5 text-sm font-semibold transition hover:brightness-97 active:scale-[0.99]"
+            style={{
+              borderColor: "var(--warning-border)",
+              backgroundColor: "var(--warning-soft)",
+              color: "var(--warning-ink)",
+            }}
           >
-            <Sparkles size={15} className="text-amber-300" />
+            <Sparkles size={15} style={{ color: "var(--warning)" }} />
             Try Demo Lesson (HTTP &amp; TCP)
           </button>
         </div>
@@ -368,14 +417,21 @@ function SectionLabel({
   return (
     <div className="mb-3.5 flex items-center justify-between">
       <div className="flex items-center gap-2">
-        <span className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-300">
+        <span
+          className="rounded-md border px-1.5 py-0.5 font-mono text-[11px] font-semibold"
+          style={{
+            borderColor: "var(--border-subtle)",
+            backgroundColor: "var(--bg-pill-muted)",
+            color: "var(--accent-ink)",
+          }}
+        >
           {step}
         </span>
-        <span className="text-xs font-semibold uppercase tracking-[0.12em] text-zinc-300">
+        <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
           {title}
         </span>
       </div>
-      {subtitle && <span className="text-xs text-zinc-500">{subtitle}</span>}
+      {subtitle && <span className="text-xs text-[var(--text-muted)]">{subtitle}</span>}
     </div>
   );
 }
@@ -395,7 +451,7 @@ function NumberField({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+      <span className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
         {label}
       </span>
       <input
@@ -404,7 +460,7 @@ function NumberField({
         max={max}
         value={value}
         onChange={(e) => onChange(parseInt(e.target.value, 10))}
-        className="w-22 rounded-lg border border-white/10 bg-[#0b0c12] px-3 py-1.5 font-mono text-sm text-white outline-none transition focus:border-indigo-400/60 focus:ring-2 focus:ring-indigo-500/20"
+        className="w-22 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 py-1.5 font-mono text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)]"
       />
     </label>
   );
@@ -414,7 +470,7 @@ function ModeCard({
   active,
   onClick,
   icon,
-  accent,
+  tone,
   badge,
   title,
   desc,
@@ -422,45 +478,63 @@ function ModeCard({
   active: boolean;
   onClick: () => void;
   icon: React.ReactNode;
-  accent: "sky" | "violet";
+  tone: "info" | "accent";
   badge: string;
   title: string;
   desc: string;
 }) {
-  const activeStyle =
-    accent === "violet"
-      ? "border-violet-400/50 bg-violet-500/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-      : "border-sky-400/50 bg-sky-500/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]";
-  const iconTone = accent === "violet" ? "text-violet-300" : "text-sky-300";
-  const badgeTone =
-    accent === "violet"
-      ? "border-violet-400/30 bg-violet-500/15 text-violet-200"
-      : "border-sky-400/30 bg-sky-500/15 text-sky-200";
+  const vars =
+    tone === "accent"
+      ? {
+          color: "var(--accent)",
+          ink: "var(--accent-ink)",
+          soft: "var(--accent-soft)",
+          border: "var(--accent-border-strong)",
+          badgeBorder: "var(--accent-border)",
+        }
+      : {
+          color: "var(--info)",
+          ink: "var(--info-ink)",
+          soft: "var(--info-soft)",
+          border: "var(--info-border)",
+          badgeBorder: "var(--info-border)",
+        };
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`group relative rounded-2xl border p-4 text-left outline-none transition duration-200 hover:-translate-y-px focus-visible:ring-2 focus-visible:ring-indigo-400/50 ${
+      className="group relative rounded-2xl border p-4 text-left outline-none transition duration-200 hover:-translate-y-px"
+      style={
         active
-          ? activeStyle
-          : "border-white/[0.08] bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
-      }`}
+          ? {
+              borderColor: vars.border,
+              backgroundColor: vars.soft,
+              boxShadow: "var(--shadow-control)",
+            }
+          : {
+              borderColor: "var(--border-subtle)",
+              backgroundColor: "var(--bg-card-subtle)",
+            }
+      }
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div
-          className={`flex items-center gap-2 text-sm font-semibold ${
-            active ? "text-white" : "text-zinc-200"
-          }`}
-        >
-          <span className={iconTone}>{icon}</span>
+        <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+          <span style={{ color: vars.color }}>{icon}</span>
           {title}
         </div>
-        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeTone}`}>
+        <span
+          className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+          style={{
+            borderColor: vars.badgeBorder,
+            backgroundColor: active ? "var(--bg-card)" : vars.soft,
+            color: vars.ink,
+          }}
+        >
           {badge}
         </span>
       </div>
-      <p className="text-xs leading-relaxed text-zinc-400">{desc}</p>
+      <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{desc}</p>
     </button>
   );
 }

@@ -51,14 +51,17 @@ export function SequenceOrderCard({
   return (
     <div className="space-y-5">
       <div className="space-y-1.5">
-        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-violet-300/80">
+        <span
+          className="text-xs font-semibold uppercase tracking-[0.14em]"
+          style={{ color: "var(--plum-ink)" }}
+        >
           Sequence Ordering
         </span>
-        <h3 className="study-heading font-semibold text-white">
+        <h3 className="study-heading font-semibold text-[var(--text-primary)]">
           <InlineRich text={question.prompt} />
         </h3>
         {!answered && (
-          <p className="study-badge text-zinc-400">
+          <p className="study-badge text-[var(--text-secondary)]">
             ลากเพื่อจัดเรียง หรือใช้ปุ่มลูกศรขึ้น/ลง แล้วกด Check Order
           </p>
         )}
@@ -78,33 +81,56 @@ export function SequenceOrderCard({
               key={id}
               value={id}
               dragListener={!answered}
-              className={`flex items-center gap-3.5 rounded-2xl border px-4 py-3.5 transition ${
+              style={
                 ok
-                  ? "border-emerald-400/55 bg-emerald-500/[0.11]"
+                  ? {
+                      borderColor: "var(--success-border)",
+                      backgroundColor: "var(--success-soft)",
+                    }
                   : bad
-                    ? "border-rose-400/55 bg-rose-500/[0.11]"
-                    : "border-white/[0.09] bg-[#0a0b12]/80 hover:border-indigo-400/40"
-              } ${answered ? "" : "cursor-grab active:cursor-grabbing active:shadow-xl"}`}
+                    ? {
+                        borderColor: "var(--danger-border)",
+                        backgroundColor: "var(--danger-soft)",
+                      }
+                    : {
+                        borderColor: "var(--border-subtle)",
+                        backgroundColor: "var(--bg-card-subtle)",
+                      }
+              }
+              className={`flex items-center gap-3.5 rounded-2xl border px-4 py-3.5 transition ${
+                answered
+                  ? ""
+                  : "cursor-grab hover:border-[var(--accent-border-strong)] active:cursor-grabbing active:shadow-lg"
+              }`}
             >
               {answered ? (
                 <span
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                  style={
                     ok
-                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                      : "border-rose-400/50 bg-rose-500/20 text-rose-200"
-                  }`}
+                      ? {
+                          borderColor: "var(--success)",
+                          backgroundColor: "var(--success)",
+                          color: "var(--text-on-accent)",
+                        }
+                      : {
+                          borderColor: "var(--danger)",
+                          backgroundColor: "var(--danger)",
+                          color: "var(--text-on-accent)",
+                        }
+                  }
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
                 >
                   {ok ? <Check size={15} strokeWidth={2.5} /> : <X size={15} strokeWidth={2.5} />}
                 </span>
               ) : (
-                <GripVertical size={17} className="shrink-0 text-zinc-600" />
+                <GripVertical size={17} className="shrink-0 text-[var(--text-muted)]" />
               )}
 
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] font-mono text-sm font-semibold text-zinc-200">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] font-mono text-sm font-semibold text-[var(--text-primary)]">
                 {i + 1}
               </span>
 
-              <span className="study-prose min-w-0 flex-1 text-zinc-100">
+              <span className="study-prose min-w-0 flex-1 text-[var(--text-primary)]">
                 <InlineRich text={label(id)} />
               </span>
 
@@ -115,7 +141,7 @@ export function SequenceOrderCard({
                     onClick={() => move(i, -1)}
                     disabled={i === 0}
                     aria-label="Move up"
-                    className="rounded-lg border border-white/[0.08] bg-white/[0.04] p-1.5 text-zinc-300 transition hover:border-white/20 hover:bg-white/10 disabled:opacity-25"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5 text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
                   >
                     <ArrowUp size={15} />
                   </button>
@@ -124,7 +150,7 @@ export function SequenceOrderCard({
                     onClick={() => move(i, 1)}
                     disabled={i === order.length - 1}
                     aria-label="Move down"
-                    className="rounded-lg border border-white/[0.08] bg-white/[0.04] p-1.5 text-zinc-300 transition hover:border-white/20 hover:bg-white/10 disabled:opacity-25"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1.5 text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)] disabled:opacity-30"
                   >
                     <ArrowDown size={15} />
                   </button>
@@ -139,7 +165,7 @@ export function SequenceOrderCard({
         <button
           type="button"
           onClick={check}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-6 py-3 text-base font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_20px_-6px_rgba(99,102,241,0.55)] transition hover:brightness-110 active:scale-[0.99]"
+          className="lectra-btn-primary inline-flex items-center gap-2 rounded-xl px-6 py-3 text-base font-semibold transition active:scale-[0.99]"
         >
           <CheckCircle2 size={17} />
           Check Order
@@ -154,11 +180,20 @@ export function SequenceOrderCard({
             className="space-y-4"
           >
             {!saved.correct && (
-              <div className="study-prose rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.07] p-5">
-                <div className="study-badge mb-2 font-semibold uppercase tracking-wider text-emerald-300">
+              <div
+                className="study-prose rounded-2xl border p-5"
+                style={{
+                  borderColor: "var(--success-border)",
+                  backgroundColor: "var(--success-soft)",
+                }}
+              >
+                <div
+                  className="study-badge mb-2 font-semibold uppercase tracking-wider"
+                  style={{ color: "var(--success-ink)" }}
+                >
                   ลำดับที่ถูกต้อง / Correct order
                 </div>
-                <ol className="list-decimal space-y-2 pl-6 text-emerald-50">
+                <ol className="list-decimal space-y-2 pl-6 text-[var(--text-primary)]">
                   {question.correctOrder.map((id) => (
                     <li key={id}>
                       <InlineRich text={label(id)} />
@@ -168,7 +203,7 @@ export function SequenceOrderCard({
               </div>
             )}
             {question.explanation && (
-              <div className="study-prose rounded-2xl border border-white/[0.08] bg-white/[0.03] p-5 text-zinc-200">
+              <div className="lectra-inset study-prose rounded-2xl border border-[var(--border-subtle)] p-5 text-[var(--text-primary)]">
                 <InlineRich text={question.explanation} />
               </div>
             )}

@@ -163,11 +163,11 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
     <div className="space-y-5">
       <div
         ref={containerRef}
-        className="lectra-stage-grid relative space-y-16 overflow-hidden rounded-2xl border border-white/[0.08] px-6 py-9"
+        className="lectra-stage-grid relative space-y-16 overflow-hidden rounded-2xl border border-[var(--border-subtle)] px-6 py-9"
       >
         {/* Subtle top-right interaction hint */}
-        <div className="pointer-events-none absolute right-4 top-3.5 z-10 hidden items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#0b0c12]/80 px-2.5 py-1 text-[11px] text-zinc-500 sm:inline-flex">
-          <MousePointerClick size={12} className="text-indigo-400/80" />
+        <div className="pointer-events-none absolute right-4 top-3.5 z-10 hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] sm:inline-flex">
+          <MousePointerClick size={12} style={{ color: "var(--accent)" }} />
           Click any node to inspect
         </div>
 
@@ -189,14 +189,16 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
           {edgeRenderData.map((e) => (
             <g
               key={e.key}
-              className={e.hot ? "text-indigo-300" : "text-white/15"}
-              style={{ transition: "color .2s" }}
+              style={{
+                color: e.hot ? "var(--diagram-edge-hot)" : "var(--diagram-edge-idle)",
+                transition: "color .2s",
+              }}
             >
               <motion.path
                 d={e.d}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth={e.hot ? 2.2 : 1.2}
+                strokeWidth={e.hot ? 2.2 : 1.3}
                 strokeDasharray={e.hot ? "0" : "4 4"}
                 markerEnd="url(#arrow)"
                 initial={{ pathLength: 0 }}
@@ -207,7 +209,7 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
           ))}
         </svg>
 
-        {/* Active edge pills float cleanly above arrows with opaque dark backdrop */}
+        {/* Active edge pills float cleanly above arrows with opaque theme-aware backdrop */}
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
           {edgeRenderData.map(
             (e) =>
@@ -215,8 +217,15 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
               e.label && (
                 <span
                   key={`lbl-${e.key}`}
-                  style={{ left: e.lx, top: e.ly }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-indigo-400/45 bg-[#0b0d16]/95 px-2.5 py-0.5 font-mono text-xs font-medium text-indigo-100 shadow-[0_4px_14px_rgba(0,0,0,0.65)] backdrop-blur-sm"
+                  style={{
+                    left: e.lx,
+                    top: e.ly,
+                    backgroundColor: "var(--diagram-pill-bg)",
+                    borderColor: "var(--diagram-pill-border)",
+                    color: "var(--diagram-pill-text)",
+                    boxShadow: "var(--diagram-pill-shadow)",
+                  }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium backdrop-blur-sm"
                 >
                   {e.label}
                 </span>
@@ -233,7 +242,7 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
               {laneLabel && (
                 <div
                   title={laneLabel}
-                  className="mb-3 max-w-[240px] truncate whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500"
+                  className="mb-3 max-w-[240px] truncate whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]"
                 >
                   {laneLabel}
                 </div>
@@ -251,24 +260,30 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                       }}
                       onClick={() => setSelected(n.id)}
                       animate={{
-                        opacity: dim ? 0.35 : 1,
+                        opacity: dim ? 0.38 : 1,
                         scale: isSel ? 1.04 : 1,
-                        boxShadow: isSel
-                          ? "0 0 0 2px rgba(129,140,248,0.45), 0 12px 28px -8px rgba(99,102,241,0.5)"
-                          : "inset 0 1px 0 rgba(255,255,255,0.06)",
                       }}
                       whileHover={{ scale: 1.04 }}
                       transition={{ type: "spring", stiffness: 360, damping: 26 }}
-                      className={`min-w-[160px] rounded-2xl border px-4 py-3.5 text-left transition-colors ${
+                      style={
                         isSel
-                          ? "border-indigo-400/75 bg-gradient-to-b from-indigo-500/25 to-indigo-500/10"
-                          : "border-white/[0.1] bg-[#12141f] hover:border-white/25 hover:bg-[#171a29]"
-                      }`}
+                          ? {
+                              background: "var(--diagram-node-sel-bg)",
+                              borderColor: "var(--diagram-node-sel-border)",
+                              boxShadow: "var(--diagram-node-sel-shadow)",
+                            }
+                          : {
+                              backgroundColor: "var(--bg-card)",
+                              borderColor: "var(--border-strong)",
+                              boxShadow: "var(--shadow-card)",
+                            }
+                      }
+                      className="min-w-[160px] rounded-2xl border-[1.5px] px-4 py-3.5 text-left transition-colors"
                     >
-                      <div className="study-node-label font-semibold text-zinc-100">
+                      <div className="study-node-label font-semibold text-[var(--text-primary)]">
                         {cleanMathText(n.label)}
                       </div>
-                      <div className="study-node-sublabel mt-0.5 text-zinc-400">
+                      <div className="study-node-sublabel mt-0.5 text-[var(--text-secondary)]">
                         {cleanMathText(n.summary)}
                       </div>
                     </motion.button>
@@ -288,14 +303,17 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.2 }}
-          className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0b12]/80 p-5 pl-6 lg:p-6 lg:pl-7"
+          className="lectra-inset relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] p-5 pl-6 lg:p-6 lg:pl-7"
         >
           <span
             aria-hidden
-            className="absolute bottom-0 left-0 top-0 w-1 bg-gradient-to-b from-indigo-400 to-violet-500"
+            className="absolute bottom-0 left-0 top-0 w-1"
+            style={{ background: "var(--accent)" }}
           />
-          <h4 className="study-heading font-semibold text-white">{cleanMathText(node.label)}</h4>
-          <p className="study-prose mt-2 text-zinc-200">
+          <h4 className="study-heading font-semibold text-[var(--text-primary)]">
+            {cleanMathText(node.label)}
+          </h4>
+          <p className="study-prose mt-2 text-[var(--text-primary)]">
             <InlineRich text={node.detail} />
           </p>
           {(node.connectsTo.length > 0 || incoming.length > 0) && (
@@ -305,10 +323,15 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                   key={`o-${c.targetId}`}
                   type="button"
                   onClick={() => setSelected(c.targetId)}
-                  className="study-badge rounded-full border border-indigo-400/35 bg-indigo-500/12 px-3.5 py-1.5 text-indigo-200 transition hover:border-indigo-300/60 hover:bg-indigo-500/25"
+                  style={{
+                    borderColor: "var(--accent-border)",
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--accent-ink)",
+                  }}
+                  className="study-badge rounded-full border px-3.5 py-1.5 font-medium transition hover:brightness-97"
                 >
                   → {labelOf(c.targetId)}{" "}
-                  <span className="text-indigo-300/65">({cleanMathText(c.relationLabel)})</span>
+                  <span className="opacity-75">({cleanMathText(c.relationLabel)})</span>
                 </button>
               ))}
               {incoming.map((e) => (
@@ -316,10 +339,10 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                   key={`i-${e.from}`}
                   type="button"
                   onClick={() => setSelected(e.from)}
-                  className="study-badge rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.1]"
+                  className="study-badge rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-1.5 text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 >
                   ← {labelOf(e.from)}{" "}
-                  <span className="text-zinc-500">({cleanMathText(e.label)})</span>
+                  <span className="text-[var(--text-muted)]">({cleanMathText(e.label)})</span>
                 </button>
               ))}
             </div>

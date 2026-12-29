@@ -6,41 +6,52 @@ import { Crown, Equal, Focus, Table2 } from "lucide-react";
 import type { Accent, CompareMatrixVisualSpec } from "@/types/lesson";
 import { cleanMathText, InlineRich } from "@/components/ui/RichText";
 
-const ACCENTS: Record<
-  Accent,
-  { ring: string; bg: string; bar: string; text: string; pill: string; border: string }
-> = {
+interface AccentTokens {
+  bg: string;
+  border: string;
+  bar: string;
+  text: string;
+  ring: string;
+  pillBg: string;
+  pillText: string;
+}
+
+const ACCENTS: Record<Accent, AccentTokens> = {
   indigo: {
-    ring: "ring-indigo-400/50",
-    bg: "bg-indigo-500/[0.09]",
-    bar: "from-indigo-400/80 to-indigo-400/15",
-    text: "text-indigo-200",
-    pill: "border-indigo-300/40 bg-indigo-500 text-white",
-    border: "border-indigo-400/25",
+    bg: "var(--cmp-indigo-bg)",
+    border: "var(--cmp-indigo-border)",
+    bar: "var(--cmp-indigo-bar)",
+    text: "var(--cmp-indigo-text)",
+    ring: "var(--cmp-indigo-ring)",
+    pillBg: "var(--cmp-indigo-pill-bg)",
+    pillText: "var(--cmp-indigo-pill-text)",
   },
   cyan: {
-    ring: "ring-sky-400/50",
-    bg: "bg-sky-500/[0.09]",
-    bar: "from-sky-400/80 to-sky-400/15",
-    text: "text-sky-200",
-    pill: "border-sky-300/40 bg-sky-500 text-zinc-950",
-    border: "border-sky-400/25",
+    bg: "var(--cmp-cyan-bg)",
+    border: "var(--cmp-cyan-border)",
+    bar: "var(--cmp-cyan-bar)",
+    text: "var(--cmp-cyan-text)",
+    ring: "var(--cmp-cyan-ring)",
+    pillBg: "var(--cmp-cyan-pill-bg)",
+    pillText: "var(--cmp-cyan-pill-text)",
   },
   emerald: {
-    ring: "ring-emerald-400/50",
-    bg: "bg-emerald-500/[0.09]",
-    bar: "from-emerald-400/80 to-emerald-400/15",
-    text: "text-emerald-200",
-    pill: "border-emerald-300/40 bg-emerald-500 text-zinc-950",
-    border: "border-emerald-400/25",
+    bg: "var(--cmp-emerald-bg)",
+    border: "var(--cmp-emerald-border)",
+    bar: "var(--cmp-emerald-bar)",
+    text: "var(--cmp-emerald-text)",
+    ring: "var(--cmp-emerald-ring)",
+    pillBg: "var(--cmp-emerald-pill-bg)",
+    pillText: "var(--cmp-emerald-pill-text)",
   },
   amber: {
-    ring: "ring-amber-400/50",
-    bg: "bg-amber-500/[0.09]",
-    bar: "from-amber-400/80 to-amber-400/15",
-    text: "text-amber-200",
-    pill: "border-amber-300/40 bg-amber-500 text-zinc-950",
-    border: "border-amber-400/25",
+    bg: "var(--cmp-amber-bg)",
+    border: "var(--cmp-amber-border)",
+    bar: "var(--cmp-amber-bar)",
+    text: "var(--cmp-amber-text)",
+    ring: "var(--cmp-amber-ring)",
+    pillBg: "var(--cmp-amber-pill-bg)",
+    pillText: "var(--cmp-amber-pill-text)",
   },
 };
 
@@ -56,7 +67,7 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
 
   return (
     <div className="space-y-5">
-      {/* Side-by-side subject header cards */}
+      {/* Side-by-side soft editorial tinted subject header panels */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {[
           { item: spec.leftItem, a: L },
@@ -64,16 +75,21 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
         ].map(({ item, a }) => (
           <div
             key={item.name}
-            className={`relative overflow-hidden rounded-2xl border ${a.border} ${a.bg} p-5`}
+            style={{
+              borderColor: a.border,
+              backgroundColor: a.bg,
+            }}
+            className="relative overflow-hidden rounded-2xl border p-5"
           >
             <div
               aria-hidden
-              className={`absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r ${a.bar}`}
+              style={{ background: a.bar }}
+              className="absolute inset-x-0 top-0 h-[3px]"
             />
-            <div className={`study-heading font-semibold ${a.text}`}>
+            <div className="study-heading font-semibold" style={{ color: a.text }}>
               {cleanMathText(item.name)}
             </div>
-            <div className="study-node-sublabel mt-1 text-zinc-400">
+            <div className="study-node-sublabel mt-1 text-[var(--text-secondary)]">
               {cleanMathText(item.tagline)}
             </div>
           </div>
@@ -93,17 +109,23 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
                   setActiveId(d.id);
                   setView("focus");
                 }}
+                style={
+                  isSelected
+                    ? { borderColor: "var(--accent-border-strong)", color: "var(--accent-ink)" }
+                    : undefined
+                }
                 className={`study-badge relative rounded-full border px-4 py-1.5 font-medium transition ${
                   isSelected
-                    ? "border-indigo-400/50 text-white"
-                    : "border-white/[0.09] bg-white/[0.03] text-zinc-400 hover:border-white/20 hover:text-zinc-200"
+                    ? ""
+                    : "border-[var(--border-subtle)] bg-[var(--bg-control)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {isSelected && (
                   <motion.span
                     layoutId={`compare-tab-${uid}`}
                     transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-indigo-500/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+                    style={{ backgroundColor: "var(--accent-soft)" }}
+                    className="absolute inset-0 rounded-full"
                   />
                 )}
                 <span className="relative z-10">{cleanMathText(d.label)}</span>
@@ -112,7 +134,7 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
           })}
         </div>
 
-        <div className="inline-flex rounded-xl border border-white/[0.08] bg-black/40 p-1">
+        <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-segmented-track)] p-1">
           {(
             [
               ["focus", "Focus", Focus],
@@ -127,8 +149,8 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
                 onClick={() => setView(v)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   on
-                    ? "bg-white/[0.1] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                    : "text-zinc-400 hover:text-zinc-200"
+                    ? "bg-[var(--bg-segmented-active)] text-[var(--text-primary)] shadow-[var(--shadow-control)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Icon size={13} />
@@ -164,15 +186,27 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
               />
             </div>
 
-            <div className="study-prose relative flex items-start gap-3 overflow-hidden rounded-2xl border border-amber-400/25 bg-amber-500/[0.07] py-4 pl-5 pr-5 text-amber-100/95">
-              <span aria-hidden className="absolute bottom-0 left-0 top-0 w-1 bg-amber-400/80" />
+            <div
+              className="study-prose relative flex items-start gap-3 overflow-hidden rounded-2xl border py-4 pl-5 pr-5 text-[var(--text-primary)]"
+              style={{
+                borderColor: "var(--warning-border)",
+                backgroundColor: "var(--warning-soft)",
+              }}
+            >
+              <span
+                aria-hidden
+                className="absolute bottom-0 left-0 top-0 w-1"
+                style={{ background: "var(--warning-bar)" }}
+              />
               {active.winner === "tie" ? (
-                <Equal size={20} className="mt-1.5 shrink-0 text-amber-300" />
+                <Equal size={20} className="mt-1.5 shrink-0" style={{ color: "var(--warning)" }} />
               ) : (
-                <Crown size={20} className="mt-1.5 shrink-0 text-amber-300" />
+                <Crown size={20} className="mt-1.5 shrink-0" style={{ color: "var(--warning)" }} />
               )}
               <span>
-                <span className="font-semibold text-amber-200">Trade-off: </span>
+                <span className="font-semibold" style={{ color: "var(--warning-ink)" }}>
+                  Trade-off:{" "}
+                </span>
                 <InlineRich text={active.tradeoffNote} />
               </span>
             </div>
@@ -183,12 +217,12 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0b11]/80"
+            className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]"
           >
-            <div className="grid grid-cols-[160px_1fr_1fr] gap-4 border-b border-white/[0.08] bg-white/[0.03] px-5 py-3 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            <div className="grid grid-cols-[160px_1fr_1fr] gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-card-subtle)] px-5 py-3 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <span>Dimension</span>
-              <span className={L.text}>{cleanMathText(spec.leftItem.name)}</span>
-              <span className={R.text}>{cleanMathText(spec.rightItem.name)}</span>
+              <span style={{ color: L.text }}>{cleanMathText(spec.leftItem.name)}</span>
+              <span style={{ color: R.text }}>{cleanMathText(spec.rightItem.name)}</span>
             </div>
             {spec.dimensions.map((d) => (
               <button
@@ -198,13 +232,21 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
                   setActiveId(d.id);
                   setView("focus");
                 }}
-                className="study-prose grid w-full grid-cols-[160px_1fr_1fr] gap-4 border-b border-white/[0.05] px-5 py-4 text-left transition last:border-0 hover:bg-white/[0.04]"
+                className="study-prose grid w-full grid-cols-[160px_1fr_1fr] gap-4 border-b border-[var(--border-divider)] px-5 py-4 text-left transition last:border-0 hover:bg-[var(--bg-card-subtle)]"
               >
-                <span className="font-semibold text-zinc-200">{cleanMathText(d.label)}</span>
-                <span className={d.winner === "left" ? "text-emerald-300" : "text-zinc-300"}>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {cleanMathText(d.label)}
+                </span>
+                <span
+                  className={d.winner === "left" ? "font-semibold" : "text-[var(--text-secondary)]"}
+                  style={d.winner === "left" ? { color: "var(--success-ink)" } : undefined}
+                >
                   <InlineRich text={d.leftValue} />
                 </span>
-                <span className={d.winner === "right" ? "text-emerald-300" : "text-zinc-300"}>
+                <span
+                  className={d.winner === "right" ? "font-semibold" : "text-[var(--text-secondary)]"}
+                  style={d.winner === "right" ? { color: "var(--success-ink)" } : undefined}
+                >
                   <InlineRich text={d.rightValue} />
                 </span>
               </button>
@@ -224,26 +266,33 @@ function ValueCard({
 }: {
   name: string;
   value: string;
-  a: (typeof ACCENTS)[Accent];
+  a: AccentTokens;
   win: boolean;
 }) {
   return (
     <div
-      className={`relative rounded-2xl border bg-[#0a0b12]/80 p-5 transition ${
-        win ? `border-transparent ring-2 ${a.ring}` : "border-white/[0.08]"
-      }`}
+      style={{
+        backgroundColor: win ? a.bg : "var(--bg-card)",
+        borderColor: win ? a.border : "var(--border-subtle)",
+        boxShadow: win ? `0 0 0 2px ${a.ring}` : "var(--shadow-card)",
+      }}
+      className="relative rounded-2xl border p-5 transition"
     >
       {win && (
         <span
-          className={`absolute -top-3 right-4 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-md ${a.pill}`}
+          style={{
+            backgroundColor: a.pillBg,
+            color: a.pillText,
+          }}
+          className="absolute -top-3 right-4 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold shadow-sm"
         >
           <Crown size={11} /> Better here
         </span>
       )}
-      <div className={`study-badge mb-2 font-semibold uppercase tracking-wider ${a.text}`}>
+      <div className="study-badge mb-2 font-semibold uppercase tracking-wider" style={{ color: a.text }}>
         {cleanMathText(name)}
       </div>
-      <div className="study-prose text-zinc-100">
+      <div className="study-prose text-[var(--text-primary)]">
         <InlineRich text={value} />
       </div>
     </div>

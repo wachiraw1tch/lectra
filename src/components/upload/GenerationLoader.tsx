@@ -89,29 +89,41 @@ export function GenerationLoader({
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="lectra-card w-full rounded-3xl border border-white/[0.09] p-7 text-center sm:p-9"
+        className="lectra-card w-full rounded-3xl border border-[var(--border-card)] p-7 text-center sm:p-9"
       >
-        {/* Animated emblem orb */}
+        {/* Animated emblem */}
         <div className="relative mx-auto mb-6 flex h-16 w-16 items-center justify-center">
           <motion.div
             animate={{ rotate: 360 }}
-            transition={{ repeat: Infinity, duration: 8, ease: "linear" }}
-            className="absolute inset-0 rounded-2xl border border-indigo-400/35 bg-gradient-to-tr from-indigo-500/20 via-transparent to-violet-500/25"
+            transition={{ repeat: Infinity, duration: 10, ease: "linear" }}
+            className="absolute inset-0 rounded-2xl border"
+            style={{
+              borderColor: "var(--accent-border)",
+              backgroundColor: "var(--accent-soft)",
+            }}
           />
-          <div className="relative flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-[#0d0f18] text-indigo-300 shadow-[0_0_24px_-4px_rgba(99,102,241,0.5)]">
+          <div
+            className="relative flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]"
+            style={{ color: "var(--accent)", boxShadow: "var(--shadow-control)" }}
+          >
             <Sparkles size={22} />
           </div>
         </div>
 
-        <div className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-300">
+        <div
+          className="text-xs font-semibold uppercase tracking-[0.14em]"
+          style={{ color: "var(--accent-ink)" }}
+        >
           {status.phase === "rendering" ? "Preparing slides" : "AI Tutor Engine"}
           {batchSuffix}
         </div>
-        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white">{headline}</h2>
+        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+          {headline}
+        </h2>
 
         {/* Progress Bar */}
         <div className="mt-6 space-y-2 text-left">
-          <div className="flex items-center justify-between text-xs text-zinc-400">
+          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>
               {status.phase === "rendering"
                 ? status.renderTotal
@@ -119,11 +131,14 @@ export function GenerationLoader({
                   : "Extracting text & images…"
                 : STAGES[stage]}
             </span>
-            <span className="font-mono font-medium text-indigo-200">{overallPercent}%</span>
+            <span className="font-mono font-semibold" style={{ color: "var(--accent-ink)" }}>
+              {overallPercent}%
+            </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-progress-track)]">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400"
+              className="h-full rounded-full"
+              style={{ background: "var(--progress-fill)" }}
               initial={{ width: "3%" }}
               animate={{ width: `${overallPercent}%` }}
               transition={{ duration: 0.45, ease: "easeOut" }}
@@ -132,36 +147,49 @@ export function GenerationLoader({
         </div>
 
         {/* Multi-step pipeline list */}
-        <div className="mt-6 space-y-2 rounded-2xl border border-white/[0.06] bg-black/30 p-4 text-left">
+        <div className="lectra-inset mt-6 space-y-2.5 rounded-2xl border border-[var(--border-subtle)] p-4 text-left">
           {STAGES.map((label, i) => {
             const isDone = status.phase === "analyzing" && i < stage;
             const isActive = status.phase === "analyzing" && i === stage;
             return (
               <div key={label} className="flex items-center gap-3 text-xs sm:text-sm">
                 <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border"
+                  style={
                     isDone
-                      ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                      ? {
+                          borderColor: "var(--success-border)",
+                          backgroundColor: "var(--success-soft)",
+                          color: "var(--success)",
+                        }
                       : isActive
-                        ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-200"
-                        : "border-white/10 bg-white/[0.03] text-zinc-600"
-                  }`}
+                        ? {
+                            borderColor: "var(--accent-border-strong)",
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent)",
+                          }
+                        : {
+                            borderColor: "var(--border-subtle)",
+                            backgroundColor: "var(--bg-card)",
+                            color: "var(--text-muted)",
+                          }
+                  }
                 >
                   {isDone ? (
                     <Check size={11} strokeWidth={2.5} />
                   ) : isActive ? (
                     <Loader2 size={11} className="animate-spin" />
                   ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-zinc-600" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" />
                   )}
                 </span>
                 <span
                   className={
-                    isDone
-                      ? "text-zinc-400"
-                      : isActive
-                        ? "font-medium text-white"
-                        : "text-zinc-600"
+                    isActive
+                      ? "font-medium text-[var(--text-primary)]"
+                      : isDone
+                        ? "text-[var(--text-secondary)]"
+                        : "text-[var(--text-muted)]"
                   }
                 >
                   {label}
@@ -181,13 +209,26 @@ export function GenerationLoader({
               return (
                 <span
                   key={idx}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs ${
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs"
+                  style={
                     done
-                      ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-200"
+                      ? {
+                          borderColor: "var(--success-border)",
+                          backgroundColor: "var(--success-soft)",
+                          color: "var(--success-ink)",
+                        }
                       : active
-                        ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-100"
-                        : "border-white/[0.08] bg-white/[0.02] text-zinc-500"
-                  }`}
+                        ? {
+                            borderColor: "var(--accent-border-strong)",
+                            backgroundColor: "var(--accent-soft)",
+                            color: "var(--accent-ink)",
+                          }
+                        : {
+                            borderColor: "var(--border-subtle)",
+                            backgroundColor: "var(--bg-pill-muted)",
+                            color: "var(--text-muted)",
+                          }
+                  }
                 >
                   {done && <Check size={11} />}
                   Batch {idx}
@@ -197,7 +238,7 @@ export function GenerationLoader({
           </div>
         )}
 
-        <p className="mt-5 text-xs text-zinc-500">
+        <p className="mt-5 text-xs text-[var(--text-muted)]">
           {status.totalBatches > 1
             ? "Batch 1 opens as soon as it's ready — remaining batches load quietly in the background."
             : "This usually takes 10–20 seconds."}
@@ -206,7 +247,7 @@ export function GenerationLoader({
         <button
           type="button"
           onClick={onCancel}
-          className="mt-6 inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-medium text-zinc-300 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
+          className="mt-6 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-control)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--danger-border)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger-ink)]"
         >
           <X size={14} /> Cancel generation
         </button>

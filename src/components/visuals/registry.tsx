@@ -31,7 +31,7 @@ export function VisualRenderer({ spec }: { spec: VisualSpec }) {
   const entry = VISUAL_REGISTRY[spec.type] as RegistryEntry<typeof spec.type> | undefined;
   if (!entry) {
     return (
-      <div className="lectra-card rounded-2xl border border-white/10 p-5 text-sm text-zinc-500">
+      <div className="lectra-card rounded-2xl border border-[var(--border-card)] p-5 text-sm text-[var(--text-muted)]">
         Unsupported visual type.
       </div>
     );
@@ -40,21 +40,31 @@ export function VisualRenderer({ spec }: { spec: VisualSpec }) {
   const Comp = entry.Component as ComponentType<{ spec: VisualSpec }>;
 
   return (
-    <section className="lectra-card relative w-full overflow-hidden rounded-2xl border border-white/[0.09] p-6 lg:p-7">
+    <section className="lectra-card relative w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-6 lg:p-7">
       <div
         aria-hidden
-        className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-indigo-400/70 via-violet-400/40 to-transparent"
+        className="absolute inset-x-0 top-0 h-[3px]"
+        style={{ background: "var(--accent)" }}
       />
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="study-heading font-semibold tracking-tight text-white">
+          <h3 className="study-heading font-semibold tracking-tight text-[var(--text-primary)]">
             {cleanMathText(spec.title)}
           </h3>
           {spec.subtitle && (
-            <p className="study-node-label mt-1 text-zinc-400">{cleanMathText(spec.subtitle)}</p>
+            <p className="study-node-label mt-1 text-[var(--text-secondary)]">
+              {cleanMathText(spec.subtitle)}
+            </p>
           )}
         </div>
-        <span className="study-badge inline-flex shrink-0 items-center gap-1.5 rounded-full border border-indigo-400/25 bg-indigo-500/[0.1] px-3.5 py-1 font-medium text-indigo-200">
+        <span
+          className="study-badge inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1 font-medium"
+          style={{
+            borderColor: "var(--accent-border)",
+            backgroundColor: "var(--accent-soft)",
+            color: "var(--accent-ink)",
+          }}
+        >
           <Icon size={15} />
           {entry.label}
         </span>
