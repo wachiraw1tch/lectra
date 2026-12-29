@@ -1,0 +1,20 @@
+import type { Metadata } from "next";
+import { Inter, JetBrains_Mono, Noto_Sans_Thai } from "next/font/google";
+import "./globals.css";
+
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
+const thai = Noto_Sans_Thai({ variable: "--font-thai", subsets: ["thai", "latin"] });
+const mono = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"] });
+
+export const metadata: Metadata = {
+  title: "Lectra — AI tutor for your lecture slides",
+  description: "Turn lecture PDF slides into an interactive, animated learning experience with active recall quizzes.",
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html lang="th" className={`${inter.variable} ${thai.variable} ${mono.variable} h-full antialiased`}>
+      <body className="min-h-full">{children}</body>
+    </html>
+  );
+}

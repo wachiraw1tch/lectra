@@ -1,0 +1,62 @@
+import type { StoredWorkspaceState } from "@/types/lesson";
+
+const KEY = "lectra_workspace_v1";
+const FONT_SIZE_KEY = "lectra_font_size_v2";
+
+export const STUDY_FONT_SIZES = [18, 20, 22, 24, 26, 28, 30] as const;
+export type StudyFontSize = (typeof STUDY_FONT_SIZES)[number];
+export const DEFAULT_STUDY_FONT_SIZE: StudyFontSize = 24;
+
+export function loadStoredWorkspace(): StoredWorkspaceState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredWorkspaceState;
+    if (!parsed?.lesson?.modules?.length) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredWorkspace(state: StoredWorkspaceState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    // storage full or unavailable: ignore
+  }
+}
+
+export function clearStoredWorkspace(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadStudyFontSize(): StudyFontSize {
+  if (typeof window === "undefined") return DEFAULT_STUDY_FONT_SIZE;
+  try {
+    const raw = window.localStorage.getItem(FONT_SIZE_KEY);
+    const num = raw ? Number(raw) : NaN;
+    if ((STUDY_FONT_SIZES as readonly number[]).includes(num)) {
+      return num as StudyFontSize;
+    }
+    return DEFAULT_STUDY_FONT_SIZE;
+  } catch {
+    return DEFAULT_STUDY_FONT_SIZE;
+  }
+}
+
+export function saveStudyFontSize(size: StudyFontSize): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FONT_SIZE_KEY, String(size));
+  } catch {
+    // ignore
+  }
+}
