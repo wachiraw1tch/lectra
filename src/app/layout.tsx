@@ -7,14 +7,18 @@ const thai = Noto_Sans_Thai({ variable: "--font-thai", subsets: ["thai", "latin"
 const mono = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Lectra — AI tutor for your lecture slides",
-  description: "Turn lecture PDF slides into an interactive, animated learning experience with active recall quizzes.",
+  title: "Lectra — Interactive AI Tutor for Lecture Slides",
+  description:
+    "Turn lecture PDF slides into an interactive, animated learning experience with deep explanations, worked examples, and active recall quizzes.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="th" className={`${inter.variable} ${thai.variable} ${mono.variable} h-full antialiased`}>
-      <body className="min-h-full">{children}</body>
+    <html
+      lang="th"
+      className={`${inter.variable} ${thai.variable} ${mono.variable} h-full antialiased`}
+    >
+      <body className="min-h-full w-full overflow-x-hidden">{children}</body>
     </html>
   );
 }

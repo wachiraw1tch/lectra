@@ -20,25 +20,43 @@ interface RegistryEntry<T extends VisualSpec["type"]> {
 export const VISUAL_REGISTRY: { [K in VisualSpec["type"]]: RegistryEntry<K> } = {
   step_flow: { label: "Step Flow", icon: GitBranch, Component: StepFlowVisual },
   compare_matrix: { label: "Compare", icon: Layers, Component: CompareMatrixVisual },
-  interactive_diagram: { label: "Interactive Diagram", icon: Network, Component: InteractiveDiagramVisual },
+  interactive_diagram: {
+    label: "Interactive Diagram",
+    icon: Network,
+    Component: InteractiveDiagramVisual,
+  },
 };
 
 export function VisualRenderer({ spec }: { spec: VisualSpec }) {
   const entry = VISUAL_REGISTRY[spec.type] as RegistryEntry<typeof spec.type> | undefined;
   if (!entry) {
-    return <div className="rounded-xl border border-white/10 p-4 text-sm text-zinc-500">Unsupported visual type.</div>;
+    return (
+      <div className="lectra-card rounded-2xl border border-white/10 p-5 text-sm text-zinc-500">
+        Unsupported visual type.
+      </div>
+    );
   }
   const Icon = entry.icon;
   const Comp = entry.Component as ComponentType<{ spec: VisualSpec }>;
+
   return (
-    <section className="w-full rounded-2xl border border-white/10 bg-[#111218] p-6">
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div>
-          <h3 className="study-heading font-semibold text-white">{cleanMathText(spec.title)}</h3>
-          <p className="study-node-label mt-1 text-zinc-400">{cleanMathText(spec.subtitle)}</p>
+    <section className="lectra-card relative w-full overflow-hidden rounded-2xl border border-white/[0.09] p-6 lg:p-7">
+      <div
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-indigo-400/70 via-violet-400/40 to-transparent"
+      />
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="study-heading font-semibold tracking-tight text-white">
+            {cleanMathText(spec.title)}
+          </h3>
+          {spec.subtitle && (
+            <p className="study-node-label mt-1 text-zinc-400">{cleanMathText(spec.subtitle)}</p>
+          )}
         </div>
-        <span className="study-badge flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1 text-zinc-400">
-          <Icon size={15} /> {entry.label}
+        <span className="study-badge inline-flex shrink-0 items-center gap-1.5 rounded-full border border-indigo-400/25 bg-indigo-500/[0.1] px-3.5 py-1 font-medium text-indigo-200">
+          <Icon size={15} />
+          {entry.label}
         </span>
       </div>
       <Comp spec={spec} />

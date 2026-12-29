@@ -157,7 +157,7 @@ function renderCodePillsAndMath(text: string, keyPrefix: string): ReactNode[] {
     out.push(
       <code
         key={`${keyPrefix}-c-${i++}`}
-        className="study-code rounded-md border border-white/10 bg-white/[0.06] px-2 py-0.5 font-mono font-normal text-indigo-200"
+        className="study-code mx-0.5 inline-block max-w-full rounded-md [overflow-wrap:anywhere] border border-indigo-300/30 bg-indigo-500/[0.16] px-2 py-0.5 font-mono font-normal text-indigo-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
       >
         {m[1]}
       </code>,
@@ -184,7 +184,7 @@ function renderInline(text: string): ReactNode[] {
       out.push(
         <code
           key={`c-${i++}`}
-          className="study-code rounded-md border border-white/10 bg-white/[0.06] px-2 py-0.5 font-mono text-indigo-200"
+          className="study-code mx-0.5 inline-block max-w-full rounded-md [overflow-wrap:anywhere] border border-indigo-300/30 bg-indigo-500/[0.16] px-2 py-0.5 font-mono text-indigo-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
         >
           {tok.slice(1, -1)}
         </code>,

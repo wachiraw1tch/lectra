@@ -1,5 +1,6 @@
 "use client";
 
+import { BookOpen } from "lucide-react";
 import type {
   BackgroundBatchStatus,
   QuizAnswerState,
@@ -15,12 +16,14 @@ export function StudyWorkspace({
   backgroundStatus,
   onChange,
   onCancelBackground,
+  onRetryFailedBatches,
   onDismissBackgroundError,
 }: {
   state: StoredWorkspaceState;
   backgroundStatus?: BackgroundBatchStatus | null;
   onChange: (updater: (s: StoredWorkspaceState) => StoredWorkspaceState) => void;
   onCancelBackground?: () => void;
+  onRetryFailedBatches?: () => void;
   onDismissBackgroundError?: () => void;
 }) {
   const { lesson, view, activeModuleIndex, completedModuleIds, quizAnswers, quizFinished } = state;
@@ -77,15 +80,24 @@ export function StudyWorkspace({
           scrollTop();
         }}
         onCancelBackground={onCancelBackground}
+        onRetryFailedBatches={onRetryFailedBatches}
         onDismissBackgroundError={onDismissBackgroundError}
       />
-      <main className="min-w-0 flex-1 py-6 md:py-8">
+      <main className="min-w-0 flex-1 py-6 md:py-9">
         <div className="w-full max-w-none px-6 lg:px-10 xl:px-12">
           {view === "study" ? (
             <>
               {activeModuleIndex === 0 && lesson.overview && (
-                <div className="mb-6 w-full rounded-xl border border-white/10 bg-white/[0.03] p-5 lg:p-6">
-                  <RichText text={lesson.overview} className="text-zinc-300" />
+                <div className="lectra-card relative mb-7 w-full overflow-hidden rounded-2xl border border-white/[0.08] p-5 pl-6 lg:p-6 lg:pl-7">
+                  <span
+                    aria-hidden
+                    className="absolute bottom-0 left-0 top-0 w-1 bg-gradient-to-b from-indigo-400 via-violet-400 to-sky-400/70"
+                  />
+                  <div className="study-badge mb-2 inline-flex items-center gap-1.5 font-semibold uppercase tracking-[0.12em] text-indigo-300">
+                    <BookOpen size={14} />
+                    ภาพรวมบทเรียน / Lesson Overview
+                  </div>
+                  <RichText text={lesson.overview} className="text-zinc-200" />
                 </div>
               )}
               <ModuleStage
@@ -94,9 +106,13 @@ export function StudyWorkspace({
                 total={lesson.modules.length}
                 hasQuiz={hasQuiz}
                 isUpdating={isUpdating}
-                onPrev={() =>
-                  onChange((s) => ({ ...s, activeModuleIndex: Math.max(0, s.activeModuleIndex - 1) }))
-                }
+                onPrev={() => {
+                  onChange((s) => ({
+                    ...s,
+                    activeModuleIndex: Math.max(0, s.activeModuleIndex - 1),
+                  }));
+                  scrollTop();
+                }}
                 onComplete={complete}
               />
             </>

@@ -1,8 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #09090b;
-  --foreground: #e4e4e7;
+  --background: #07080d;
+  --foreground: #eceef4;
+  --surface-1: #0b0c12;
+  --surface-2: #10121b;
+  --surface-3: #151824;
   --lectra-font-size: 24px;
 }
 
@@ -15,28 +18,69 @@
 
 html {
   color-scheme: dark;
+  scroll-behavior: smooth;
 }
 
 body {
-  background:
-    radial-gradient(900px 500px at 15% -10%, rgba(99, 102, 241, 0.12), transparent 60%),
-    radial-gradient(700px 400px at 100% 0%, rgba(139, 92, 246, 0.08), transparent 60%),
-    var(--background);
+  background-color: var(--background);
+  background-image:
+    radial-gradient(1100px 560px at 12% -12%, rgba(99, 102, 241, 0.11), transparent 62%),
+    radial-gradient(820px 460px at 92% -6%, rgba(139, 92, 246, 0.08), transparent 58%);
+  background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-sans);
 }
 
 ::selection {
-  background: rgba(99, 102, 241, 0.4);
+  background: rgba(99, 102, 241, 0.38);
+  color: #ffffff;
 }
 
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
+::-webkit-scrollbar-track {
+  background: transparent;
+}
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.11);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Linear / Raycast-inspired elevation: canvas -> card -> nested inset callout */
+.lectra-card {
+  background: linear-gradient(180deg, rgba(23, 26, 40, 0.9) 0%, rgba(14, 16, 25, 0.96) 100%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 14px 34px -14px rgba(0, 0, 0, 0.6);
+}
+
+/* Nested callout / well that sits one elevation step below its parent card */
+.lectra-inset {
+  background: rgba(7, 8, 13, 0.6);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.35),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+}
+
+/* Crisp, consistent keyboard focus ring across all interactive controls */
+button:focus-visible,
+[role="button"]:focus-visible,
+input:focus-visible {
+  outline: 2px solid rgba(129, 140, 248, 0.6);
+  outline-offset: 2px;
+}
+
+/* Subtle dot-grid canvas for interactive visualizers and dropzones */
+.lectra-stage-grid {
+  background-color: rgba(7, 8, 13, 0.72);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px);
+  background-size: 22px 22px;
 }
 
 /* Lesson workspace typography driven by the A- / A+ switcher (18..30px, default 24px) */
@@ -46,7 +90,7 @@ body {
 }
 
 .study-code {
-  font-size: calc(var(--lectra-font-size, 24px) * 0.85);
+  font-size: calc(var(--lectra-font-size, 24px) * 0.84);
   line-height: 1.45;
 }
 

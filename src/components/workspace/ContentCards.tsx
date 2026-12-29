@@ -18,8 +18,6 @@ function slideLabel(slides: number[]) {
 }
 
 function cleanParagraph(raw: string): string {
-  // If a paragraph is a single line with an accidental leading bullet, strip it;
-  // preserve intentional multi-line bullet lists (RichText strips double markers automatically).
   if (!raw.includes("\n")) return stripLeadingBullet(raw);
   return raw.trim();
 }
@@ -37,20 +35,27 @@ export function CoreCard({ module }: { module: LessonModule }) {
     .filter(Boolean);
 
   return (
-    <section className="rounded-2xl border border-sky-400/20 bg-[#111218] p-6 lg:p-7">
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <span className="study-badge flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-500/15 px-3.5 py-1 font-semibold text-sky-200">
-          <Puzzle size={16} /> จากสไลด์ / Core
+    <section className="lectra-card relative overflow-hidden rounded-2xl border border-sky-400/20 p-6 lg:p-7">
+      <div
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-400/75 via-sky-400/25 to-transparent"
+      />
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5">
+        <span className="study-badge inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-sky-500/[0.13] px-3.5 py-1 font-semibold text-sky-200">
+          <Puzzle size={15} />
+          จากสไลด์ / Core
         </span>
         {label && (
-          <span className="study-badge rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-zinc-400">
+          <span className="study-badge rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 font-mono text-zinc-400">
             {label}
           </span>
         )}
       </div>
+
       <RichText text={module.coreContent.summary} />
+
       {cleanedPoints.length > 0 && (
-        <div className="mt-4">
+        <div className="mt-5 border-t border-white/[0.07] pt-5">
           <RichText text={cleanedPoints.map((k) => `- ${k}`).join("\n")} />
         </div>
       )}
@@ -65,18 +70,29 @@ export function ExtraCard({ module }: { module: LessonModule }) {
     .filter(Boolean);
 
   return (
-    <section className="rounded-2xl border border-emerald-400/20 bg-[#111218] p-6 lg:p-7">
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <span className="study-badge flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-1 font-semibold text-emerald-200">
-          <Sparkles size={16} /> สอนเสริม / Deep Dive
+    <section className="lectra-card relative overflow-hidden rounded-2xl border border-emerald-400/20 p-6 lg:p-7">
+      <div
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400/75 via-emerald-400/25 to-transparent"
+      />
+      <div className="mb-5 flex flex-wrap items-center gap-2.5">
+        <span className="study-badge inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/[0.13] px-3.5 py-1 font-semibold text-emerald-200">
+          <Sparkles size={15} />
+          สอนเสริม / Deep Dive
         </span>
       </div>
+
       {gapIdentified && (
-        <div className="study-prose mb-4 rounded-xl border border-amber-400/20 bg-amber-500/[0.07] px-4 py-3.5 text-amber-200/95">
-          <span className="font-semibold text-amber-100">Gap bridged: </span>
+        <div className="study-prose relative mb-5 overflow-hidden rounded-xl border border-amber-400/25 bg-amber-500/[0.07] py-3.5 pl-5 pr-4 text-amber-100/95">
+          <span
+            aria-hidden
+            className="absolute bottom-0 left-0 top-0 w-1 bg-amber-400/80"
+          />
+          <span className="font-semibold text-amber-200">Gap bridged: </span>
           <InlineRich text={stripLeadingBullet(gapIdentified)} />
         </div>
       )}
+
       {detailedParagraphs.length > 0 ? (
         <div className="space-y-4">
           {detailedParagraphs.map((para, i) => (
@@ -86,10 +102,18 @@ export function ExtraCard({ module }: { module: LessonModule }) {
       ) : (
         <RichText text={explanation} />
       )}
+
       {analogy && (
-        <div className="mt-5 flex gap-3 rounded-xl bg-emerald-500/10 p-4">
-          <Lightbulb size={20} className="mt-1.5 shrink-0 text-emerald-300" />
-          <RichText text={stripLeadingBullet(analogy)} className="!text-emerald-100/95" />
+        <div className="mt-6 flex items-start gap-3.5 rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-4 lg:p-5">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-300">
+            <Lightbulb size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="study-badge mb-1 font-semibold uppercase tracking-wider text-emerald-300">
+              ภาพเปรียบเทียบ / Analogy
+            </div>
+            <RichText text={stripLeadingBullet(analogy)} className="!text-emerald-50/95" />
+          </div>
         </div>
       )}
     </section>
@@ -100,51 +124,75 @@ export function WorkedExampleCard({ example }: { example: WorkedExample }) {
   const steps = example.steps.map(cleanStepText).filter(Boolean);
 
   return (
-    <section className="w-full rounded-2xl border border-indigo-400/25 bg-[#111218] p-6 lg:p-7">
+    <section className="lectra-card relative w-full overflow-hidden rounded-2xl border border-indigo-400/25 p-6 lg:p-8">
+      <div
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-indigo-400/80 via-violet-400/50 to-transparent"
+      />
       <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <span className="study-badge flex items-center gap-1.5 rounded-full border border-indigo-400/35 bg-indigo-500/15 px-3.5 py-1 font-semibold text-indigo-200">
-          <Calculator size={16} /> ตัวอย่างพาทำทีละขั้น / Worked Example
+        <span className="study-badge inline-flex items-center gap-2 rounded-full border border-indigo-400/35 bg-indigo-500/[0.15] px-3.5 py-1 font-semibold text-indigo-200">
+          <Calculator size={15} />
+          ตัวอย่างพาทำทีละขั้น / Worked Example
         </span>
       </div>
 
       {example.title && (
-        <h3 className="study-heading mb-4 font-semibold text-white">
+        <h3 className="study-heading mb-5 font-semibold tracking-tight text-white">
           {cleanMathText(example.title)}
         </h3>
       )}
 
+      {/* Scenario well */}
       {example.scenario && (
-        <div className="mb-5 rounded-xl border border-white/10 bg-black/30 p-4 lg:p-5">
-          <div className="study-badge mb-1.5 font-semibold uppercase tracking-wide text-indigo-300">
+        <div className="mb-7 rounded-2xl border border-white/[0.08] bg-[#08090f]/80 p-5 lg:p-6">
+          <div className="study-badge mb-2 font-semibold uppercase tracking-[0.12em] text-indigo-300">
             โจทย์ / สถานการณ์ (Scenario)
           </div>
-          <RichText text={stripLeadingBullet(example.scenario)} className="!text-zinc-200" />
+          <RichText text={stripLeadingBullet(example.scenario)} className="!text-zinc-100" />
         </div>
       )}
 
+      {/* Structured Vertical Timeline / Stepper */}
       {steps.length > 0 && (
-        <ol className="space-y-3.5">
-          {steps.map((step, i) => (
-            <li
-              key={i}
-              className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] p-4 sm:flex-row sm:items-start lg:p-5"
-            >
-              <span className="study-badge shrink-0 self-start rounded-lg border border-indigo-400/35 bg-indigo-500/20 px-3 py-1 font-mono font-semibold text-indigo-200">
-                Step {i + 1}
-              </span>
-              <div className="min-w-0 flex-1">
-                <RichText text={step} />
-              </div>
-            </li>
-          ))}
+        <ol className="relative space-y-4">
+          {steps.map((step, i) => {
+            const isLast = i === steps.length - 1;
+            return (
+              <li key={i} className="relative flex items-start gap-4 sm:gap-5">
+                {/* Timeline rail + numbered node */}
+                <div className="relative flex flex-col items-center self-stretch">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-400/40 bg-indigo-500/20 font-mono text-sm font-bold text-indigo-100 shadow-[0_0_20px_-6px_rgba(99,102,241,0.7)]">
+                    {i + 1}
+                  </span>
+                  {!isLast && (
+                    <span
+                      aria-hidden
+                      className="mt-2 w-px flex-1 bg-gradient-to-b from-indigo-400/40 via-white/15 to-white/5"
+                    />
+                  )}
+                </div>
+
+                {/* Step card */}
+                <div className="min-w-0 flex-1 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4 transition hover:border-white/[0.13] lg:p-5">
+                  <div className="study-badge mb-1.5 font-mono font-semibold uppercase tracking-wider text-indigo-300/90">
+                    Step {i + 1}
+                  </div>
+                  <RichText text={step} />
+                </div>
+              </li>
+            );
+          })}
         </ol>
       )}
 
+      {/* Standout Result summary banner */}
       {example.result && (
-        <div className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-4 lg:p-5">
-          <CheckCircle2 size={22} className="mt-1 shrink-0 text-emerald-300" />
+        <div className="mt-7 flex items-start gap-3.5 rounded-2xl border border-emerald-400/35 bg-gradient-to-r from-emerald-500/[0.14] via-emerald-500/[0.08] to-transparent p-5 lg:p-6">
+          <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/20 text-emerald-300">
+            <CheckCircle2 size={20} />
+          </span>
           <div className="min-w-0 flex-1">
-            <div className="study-badge mb-1 font-semibold text-emerald-200">
+            <div className="study-badge mb-1 font-semibold uppercase tracking-wider text-emerald-300">
               สรุปคำตอบ / Result
             </div>
             <RichText text={stripLeadingBullet(example.result)} className="!text-emerald-50" />
@@ -159,10 +207,15 @@ export function CommonPitfallsCard({ pitfalls }: { pitfalls: CommonPitfall[] }) 
   if (!pitfalls.length) return null;
 
   return (
-    <section className="w-full rounded-2xl border border-rose-400/25 bg-[#111218] p-6 lg:p-7">
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <span className="study-badge flex items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/15 px-3.5 py-1 font-semibold text-rose-200">
-          <AlertTriangle size={16} /> จุดที่คนชอบพลาด / Common Pitfalls
+    <section className="lectra-card relative w-full overflow-hidden rounded-2xl border border-rose-400/25 p-6 lg:p-8">
+      <div
+        aria-hidden
+        className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-rose-400/80 via-amber-400/45 to-transparent"
+      />
+      <div className="mb-5 flex flex-wrap items-center gap-2.5">
+        <span className="study-badge inline-flex items-center gap-2 rounded-full border border-rose-400/35 bg-rose-500/[0.14] px-3.5 py-1 font-semibold text-rose-200">
+          <AlertTriangle size={15} />
+          จุดที่คนชอบพลาด / Common Pitfalls
         </span>
       </div>
 
@@ -170,20 +223,26 @@ export function CommonPitfallsCard({ pitfalls }: { pitfalls: CommonPitfall[] }) 
         {pitfalls.map((item, i) => (
           <div
             key={i}
-            className="space-y-3 rounded-xl border border-white/10 bg-white/[0.025] p-4 lg:p-5"
+            className="grid grid-cols-1 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0b11]/70 xl:grid-cols-2"
           >
-            <div className="flex items-start gap-3">
-              <XCircle size={22} className="mt-1.5 shrink-0 text-rose-400" />
-              <div className="study-prose min-w-0 flex-1 font-semibold text-rose-100">
-                <span className="mr-1.5 text-rose-300">มักเข้าใจผิด:</span>
+            {/* Misconception column */}
+            <div className="border-b border-white/[0.07] bg-rose-500/[0.05] p-5 xl:border-b-0 xl:border-r lg:p-6">
+              <div className="study-badge mb-2 inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-rose-300">
+                <XCircle size={15} />
+                มักเข้าใจผิด / Misconception
+              </div>
+              <div className="study-prose font-medium text-rose-100">
                 <InlineRich text={stripLeadingBullet(item.mistake)} />
               </div>
             </div>
-            <div className="flex items-start gap-3 border-t border-white/[0.07] pt-3">
-              <CheckCircle2 size={22} className="mt-1.5 shrink-0 text-emerald-400" />
-              <div className="min-w-0 flex-1">
-                <RichText text={stripLeadingBullet(item.explanation)} className="!text-zinc-200" />
+
+            {/* Correction column */}
+            <div className="bg-emerald-500/[0.03] p-5 lg:p-6">
+              <div className="study-badge mb-2 inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-emerald-300">
+                <CheckCircle2 size={15} />
+                ที่ถูกต้อง / Correction
               </div>
+              <RichText text={stripLeadingBullet(item.explanation)} className="!text-zinc-100" />
             </div>
           </div>
         ))}

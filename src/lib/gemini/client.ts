@@ -39,21 +39,88 @@ export interface GenerateLessonResult {
   usedModel: string;
 }
 
-const DEFAULT_PRIMARY_MODEL = "gemini-2.5-flash";
-const MAX_RETRIES_PER_MODEL = 2; // Up to 3 total attempts per model (1 initial + 2 retries)
-const ATTEMPT_TIMEOUT_MS = 90_000;
+const DEFAULT_MODEL_CHAIN = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
+];
+const MAX_ATTEMPTS_PER_MODEL = 2; // Max 2 attempts total on 503/timeout (1 initial + 1 retry)
+const ATTEMPT_TIMEOUT_MS = 45_000;
+const QUOTA_COOLDOWN_MS = 5 * 60 * 1000; // Skip 429-exhausted models for 5 minutes across batches
+
+// Persist cooldown map across Next.js dev route reloads inside the same server process.
+const globalCooldownStore = globalThis as typeof globalThis & {
+  __lectraModelCooldownUntil?: Map<string, number>;
+};
+const modelCooldownUntil = (globalCooldownStore.__lectraModelCooldownUntil ??= new Map<
+  string,
+  number
+>());
+
+function markQuotaCooldown(model: string): void {
+  modelCooldownUntil.set(model, Date.now() + QUOTA_COOLDOWN_MS);
+}
+
+function getCooldownRemainingSec(model: string): number {
+  const until = modelCooldownUntil.get(model);
+  if (!until) return 0;
+  const remainingMs = until - Date.now();
+  if (remainingMs <= 0) {
+    modelCooldownUntil.delete(model);
+    return 0;
+  }
+  return Math.ceil(remainingMs / 1000);
+}
 
 function formatElapsed(startMs: number): string {
   return `${((Date.now() - startMs) / 1000).toFixed(1)}s`;
 }
 
-function buildModelChain(): string[] {
-  const primary = process.env.GEMINI_MODEL?.trim() || DEFAULT_PRIMARY_MODEL;
-  const fallbacks = (process.env.GEMINI_FALLBACK_MODELS ?? "")
+function buildConfiguredModelChain(): string[] {
+  const primaryEnv = process.env.GEMINI_MODEL?.trim();
+  const fallbackEnv = (process.env.GEMINI_FALLBACK_MODELS ?? "")
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);
-  return Array.from(new Set([primary, ...fallbacks]));
+
+  if (!primaryEnv && fallbackEnv.length === 0) {
+    return [...DEFAULT_MODEL_CHAIN];
+  }
+  const primary = primaryEnv || DEFAULT_MODEL_CHAIN[0];
+  return Array.from(new Set([primary, ...fallbackEnv]));
+}
+
+/**
+ * Filters out models currently in 429 quota cooldown so subsequent batches jump straight
+ * to healthy models. If every model is cooling down, falls back to the model whose
+ * cooldown expires soonest so the caller still gets one clean probe.
+ */
+function selectActiveModelChain(configuredChain: string[]): {
+  activeChain: string[];
+  skipped: { model: string; remainingSec: number }[];
+} {
+  const available: string[] = [];
+  const skipped: { model: string; remainingSec: number }[] = [];
+
+  for (const model of configuredChain) {
+    const remainingSec = getCooldownRemainingSec(model);
+    if (remainingSec > 0) {
+      skipped.push({ model, remainingSec });
+    } else {
+      available.push(model);
+    }
+  }
+
+  if (available.length > 0) {
+    return { activeChain: available, skipped };
+  }
+
+  // Every configured model is cooling down — probe the one closest to recovery.
+  const sortedByExpiry = [...skipped].sort((a, b) => a.remainingSec - b.remainingSec);
+  return {
+    activeChain: [sortedByExpiry[0].model],
+    skipped: sortedByExpiry.slice(1),
+  };
 }
 
 /**
@@ -70,10 +137,10 @@ function getMaxOutputTokens(model: string): number | undefined {
 }
 
 /**
- * Use the lowest supported thinking level for both modes — slide explanation and JSON
- * formatting don't benefit from long reasoning chains, and minimal thinking keeps latency low:
+ * Use the lowest supported thinking level for both modes so slide explanation & JSON
+ * formatting return quickly:
  * - Gemini 3 Flash/Lite: `ThinkingLevel.MINIMAL`
- * - Gemini 3 Pro (doesn't allow MINIMAL): `ThinkingLevel.LOW`
+ * - Gemini 3 Pro: `ThinkingLevel.LOW`
  * - Gemini 2.5 Flash/Lite: `thinkingBudget: 0` (disabled)
  * - Gemini 2.5 Pro (minimum allowed budget is 128): `thinkingBudget: 128`
  * - Older non-thinking models: omitted (setting thinkingConfig causes HTTP 400).
@@ -127,7 +194,10 @@ function isFatalAuthOrPayloadError(err: unknown): boolean {
   ) {
     return true;
   }
-  if (status === 413 || (status === 400 && (text.includes("too large") || text.includes("payload size")))) {
+  if (
+    status === 413 ||
+    (status === 400 && (text.includes("too large") || text.includes("payload size")))
+  ) {
     return true;
   }
   return false;
@@ -144,16 +214,27 @@ function isModelNotFoundError(err: unknown): boolean {
   );
 }
 
-function isTransientError(err: unknown): boolean {
+/** 429 / Quota exhaustion: never retry the same model — immediately cool down & fail over. */
+function isQuotaError(err: unknown): boolean {
   const status = getStatusCode(err);
   const text = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  if ([408, 429, 500, 502, 503, 504].includes(status)) return true;
+  return (
+    status === 429 ||
+    text.includes("resource_exhausted") ||
+    text.includes("quota") ||
+    text.includes("rate limit")
+  );
+}
+
+/** Transient 5xx/network hiccups eligible for 1 quick retry (max 2 total attempts per model). */
+function isTransientServerError(err: unknown): boolean {
+  const status = getStatusCode(err);
+  const text = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if ([408, 500, 502, 503, 504].includes(status)) return true;
   return (
     text.includes("unavailable") ||
-    text.includes("resource_exhausted") ||
     text.includes("overloaded") ||
-    text.includes("rate limit") ||
-    text.includes("quota") ||
+    text.includes("high demand") ||
     text.includes("internal error") ||
     text.includes("etimedout") ||
     text.includes("econnreset") ||
@@ -167,10 +248,8 @@ function isTransientError(err: unknown): boolean {
   );
 }
 
-function retryDelayMs(retryNumber: number): number {
-  // retryNumber: 1 -> ~1.5s + jitter, 2 -> ~3.5s + jitter
-  if (retryNumber === 1) return 1500 + Math.floor(Math.random() * 500);
-  return 3500 + Math.floor(Math.random() * 900);
+function retryDelayMs(): number {
+  return 1500 + Math.floor(Math.random() * 500);
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -212,7 +291,7 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
       "Check GEMINI_API_KEY in .env.local and restart the dev server.",
     );
   }
-  if (status === 429 || text.includes("quota") || text.includes("resource_exhausted")) {
+  if (isQuotaError(err)) {
     return new GeminiApiError(
       "All configured Gemini models hit rate limits or quota.",
       "RATE_LIMITED",
@@ -249,7 +328,10 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
       `Check GEMINI_MODEL and GEMINI_FALLBACK_MODELS in .env.local.${chainNote}`,
     );
   }
-  if (status === 413 || (status === 400 && (text.includes("too large") || text.includes("size")))) {
+  if (
+    status === 413 ||
+    (status === 400 && (text.includes("too large") || text.includes("size")))
+  ) {
     return new GeminiApiError(
       "The slide images were too large for one request.",
       "PAYLOAD_TOO_LARGE",
@@ -290,15 +372,20 @@ export async function generateLessonFromSlides(
   }
 
   const { previousContext, batchInfo, signal } = options;
-  const modelChain = buildModelChain();
+  const configuredChain = buildConfiguredModelChain();
+  const { activeChain: modelChain, skipped } = selectActiveModelChain(configuredChain);
   const pageList = slides.map((x) => x.page);
   const batchTag = batchInfo
     ? `batch ${batchInfo.batchIndex}/${batchInfo.totalBatches} (pages ${batchInfo.pageStart}-${batchInfo.pageEnd})`
     : `pages ${pageList[0]}-${pageList[pageList.length - 1]}`;
   const slidesWithText = slides.filter((sl) => Boolean(sl.extractedText?.trim())).length;
 
+  const skippedNote =
+    skipped.length > 0
+      ? ` | skipped (429 cooldown): [${skipped.map((s) => `${s.model} (${s.remainingSec}s)`).join(", ")}]`
+      : "";
   console.info(
-    `[Lectra AI] Generating ${batchTag} (${slides.length} slides, ${slidesWithText} with text, mode=${mode}) | chain: [${modelChain.join(" -> ")}]`,
+    `[Lectra AI] Generating ${batchTag} (${slides.length} slides, ${slidesWithText} with text, mode=${mode}) | chain: [${modelChain.join(" -> ")}]${skippedNote}`,
   );
 
   const ai = new GoogleGenAI({ apiKey });
@@ -328,7 +415,7 @@ export async function generateLessonFromSlides(
     const maxOutputTokens = getMaxOutputTokens(model);
     const thinkingConfig = getMinimalThinkingConfig(model);
 
-    for (let attempt = 1; attempt <= MAX_RETRIES_PER_MODEL + 1; attempt++) {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_MODEL; attempt++) {
       if (isClientCancelled(signal)) {
         console.info(`[Lectra AI] Aborted by client before trying "${model}" (${batchTag}).`);
         throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
@@ -340,7 +427,7 @@ export async function generateLessonFromSlides(
 
       try {
         console.info(
-          `[Lectra AI] Attempt ${attempt}/${MAX_RETRIES_PER_MODEL + 1} with ${model} (${batchTag}, timeout=${ATTEMPT_TIMEOUT_MS / 1000}s)`,
+          `[Lectra AI] Attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL} with ${model} (${batchTag}, timeout=${ATTEMPT_TIMEOUT_MS / 1000}s)`,
         );
 
         const response = await ai.models.generateContent({
@@ -373,6 +460,8 @@ export async function generateLessonFromSlides(
         }
 
         const lesson = normalizeGeminiLesson(JSON.parse(text), mode);
+        // Clear any stale cooldown if a probe succeeded.
+        modelCooldownUntil.delete(model);
         console.info(
           `[Lectra AI] Completed in ${formatElapsed(attemptStart)} with ${model} (${batchTag} | modules=${lesson.modules.length} quizzes=${lesson.quizzes.length})`,
         );
@@ -382,8 +471,37 @@ export async function generateLessonFromSlides(
         lastError = err;
 
         if (isClientCancelled(signal)) {
-          console.info(`[Lectra AI] Cancelled by client after ${elapsed} with ${model} (${batchTag}).`);
+          console.info(
+            `[Lectra AI] Cancelled by client after ${elapsed} with ${model} (${batchTag}).`,
+          );
           throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
+        }
+
+        if (isFatalAuthOrPayloadError(err)) {
+          console.error(
+            `[Lectra AI] Fatal error after ${elapsed} with ${model}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          throw mapError(err, attemptedModels);
+        }
+
+        // Fast-fail on 429 quota exhaustion: mark 5m cooldown and immediately try next model.
+        if (isQuotaError(err)) {
+          markQuotaCooldown(model);
+          console.warn(
+            `[Lectra AI] HTTP 429 / quota exceeded on ${model} after ${elapsed} (${batchTag}). Cooling down for ${QUOTA_COOLDOWN_MS / 60000}m.${
+              hasNextModel ? " Falling back immediately to next model..." : " No fallback models left."
+            }`,
+          );
+          break;
+        }
+
+        if (isModelNotFoundError(err)) {
+          console.warn(
+            `[Lectra AI] Model ${model} returned 404 after ${elapsed}.${
+              hasNextModel ? " Falling back immediately to next model." : " No fallback models left."
+            }`,
+          );
+          break;
         }
 
         if (isAttemptTimeout(err, timeoutSignal)) {
@@ -397,10 +515,10 @@ export async function generateLessonFromSlides(
             );
             break;
           }
-          if (attempt <= MAX_RETRIES_PER_MODEL) {
-            const delay = retryDelayMs(attempt);
+          if (attempt < MAX_ATTEMPTS_PER_MODEL) {
+            const delay = retryDelayMs();
             console.warn(
-              `[Lectra AI] Timed out after ${elapsed} with last model ${model} (attempt ${attempt}/${MAX_RETRIES_PER_MODEL + 1}). Retrying in ${delay}ms...`,
+              `[Lectra AI] Timed out after ${elapsed} with last model ${model} (attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL}). Retrying in ${delay}ms...`,
             );
             try {
               await sleep(delay, signal);
@@ -412,27 +530,12 @@ export async function generateLessonFromSlides(
           break;
         }
 
-        if (isFatalAuthOrPayloadError(err)) {
-          console.error(
-            `[Lectra AI] Fatal error after ${elapsed} with ${model}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-          throw mapError(err, attemptedModels);
-        }
-
-        if (isModelNotFoundError(err)) {
+        // 503 / 500 / network error: retry at most once (max 2 total attempts per model).
+        const transient = isTransientServerError(err);
+        if (transient && attempt < MAX_ATTEMPTS_PER_MODEL) {
+          const delay = retryDelayMs();
           console.warn(
-            `[Lectra AI] Model ${model} returned 404 after ${elapsed}.${hasNextModel ? " Falling back immediately to next model." : " No fallback models left."}`,
-          );
-          break;
-        }
-
-        const transient = isTransientError(err);
-        const canRetry = transient && attempt <= MAX_RETRIES_PER_MODEL;
-
-        if (canRetry) {
-          const delay = retryDelayMs(attempt);
-          console.warn(
-            `[Lectra AI] Transient error after ${elapsed} with ${model} (attempt ${attempt}/${MAX_RETRIES_PER_MODEL + 1}): ${
+            `[Lectra AI] Transient error after ${elapsed} with ${model} (attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL}): ${
               err instanceof Error ? err.message.slice(0, 160) : String(err)
             }. Retrying in ${delay}ms...`,
           );
@@ -445,7 +548,7 @@ export async function generateLessonFromSlides(
         }
 
         console.warn(
-          `[Lectra AI] Failed after ${elapsed} with ${model} (attempt ${attempt}/${MAX_RETRIES_PER_MODEL + 1}): ${
+          `[Lectra AI] Failed after ${elapsed} with ${model} (attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL}): ${
             err instanceof Error ? err.message.slice(0, 200) : String(err)
           }.${hasNextModel ? " Falling back to next model..." : " Exhausted model chain."}`,
         );
@@ -454,6 +557,8 @@ export async function generateLessonFromSlides(
     }
   }
 
-  console.error(`[Lectra AI] All models in chain failed for ${batchTag}: [${attemptedModels.join(" -> ")}]`);
+  console.warn(
+    `[Lectra AI] All active models failed for ${batchTag}: [${attemptedModels.join(" -> ")}]`,
+  );
   throw mapError(lastError, attemptedModels);
 }

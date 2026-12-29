@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { MousePointerClick } from "lucide-react";
 import type { InteractiveDiagramVisualSpec } from "@/types/lesson";
 import { cleanMathText, InlineRich } from "@/components/ui/RichText";
 
@@ -43,7 +44,6 @@ function computeEdgeGeometry(a: Rect, b: Rect) {
     const mx = (x1 + x2) / 2;
 
     if (gap >= 110) {
-      // Wide gap: clean horizontal arrow with label floating neatly above the midpoint.
       return {
         d: `M ${x1} ${y} L ${x2} ${y}`,
         lx: mx,
@@ -51,13 +51,10 @@ function computeEdgeGeometry(a: Rect, b: Rect) {
       };
     }
 
-    // Tighter horizontal gap or non-adjacent jump: arc gently above both node boxes.
     const topY = Math.min(a.y, b.y);
     const controlY = Math.max(18, topY - 34);
-    const startX = ax;
-    const endX = bx;
     return {
-      d: `M ${startX} ${a.y} Q ${mx} ${controlY}, ${endX} ${b.y}`,
+      d: `M ${ax} ${a.y} Q ${mx} ${controlY}, ${bx} ${b.y}`,
       lx: mx,
       ly: Math.max(14, (topY + controlY) / 2 - 4),
     };
@@ -152,8 +149,8 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
     for (const item of list) {
       if (!item.hot || !item.label) continue;
       for (const prev of placed) {
-        if (Math.abs(item.lx - prev.x) < 90 && Math.abs(item.ly - prev.y) < 26) {
-          item.ly = prev.y + 26;
+        if (Math.abs(item.lx - prev.x) < 95 && Math.abs(item.ly - prev.y) < 28) {
+          item.ly = prev.y + 28;
         }
       }
       placed.push({ x: item.lx, y: item.ly });
@@ -163,11 +160,17 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
   }, [edges, rects, node.id]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div
         ref={containerRef}
-        className="relative space-y-16 rounded-xl border border-white/10 bg-black/30 px-6 py-8"
+        className="lectra-stage-grid relative space-y-16 overflow-hidden rounded-2xl border border-white/[0.08] px-6 py-9"
       >
+        {/* Subtle top-right interaction hint */}
+        <div className="pointer-events-none absolute right-4 top-3.5 z-10 hidden items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#0b0c12]/80 px-2.5 py-1 text-[11px] text-zinc-500 sm:inline-flex">
+          <MousePointerClick size={12} className="text-indigo-400/80" />
+          Click any node to inspect
+        </div>
+
         {/* Arrow layer sits cleanly behind node boxes */}
         <svg className="pointer-events-none absolute inset-0 z-0" width={size.w} height={size.h}>
           <defs>
@@ -193,12 +196,12 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                 d={e.d}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth={e.hot ? 2 : 1.2}
+                strokeWidth={e.hot ? 2.2 : 1.2}
                 strokeDasharray={e.hot ? "0" : "4 4"}
                 markerEnd="url(#arrow)"
                 initial={{ pathLength: 0 }}
                 animate={{ pathLength: 1 }}
-                transition={{ duration: 0.7 }}
+                transition={{ duration: 0.65 }}
               />
             </g>
           ))}
@@ -213,7 +216,7 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                 <span
                   key={`lbl-${e.key}`}
                   style={{ left: e.lx, top: e.ly }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-indigo-400/45 bg-[#0d0f18]/95 px-2.5 py-0.5 text-xs font-medium text-indigo-100 shadow-lg backdrop-blur-sm"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-indigo-400/45 bg-[#0b0d16]/95 px-2.5 py-0.5 font-mono text-xs font-medium text-indigo-100 shadow-[0_4px_14px_rgba(0,0,0,0.65)] backdrop-blur-sm"
                 >
                   {e.label}
                 </span>
@@ -230,7 +233,7 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
               {laneLabel && (
                 <div
                   title={laneLabel}
-                  className="mb-3 max-w-[240px] truncate whitespace-nowrap text-[11px] font-semibold uppercase tracking-widest text-zinc-500"
+                  className="mb-3 max-w-[240px] truncate whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500"
                 >
                   {laneLabel}
                 </div>
@@ -242,16 +245,24 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                   return (
                     <motion.button
                       key={n.id}
+                      type="button"
                       ref={(el) => {
                         nodeRefs.current[n.id] = el;
                       }}
                       onClick={() => setSelected(n.id)}
-                      animate={{ opacity: dim ? 0.35 : 1, scale: isSel ? 1.04 : 1 }}
+                      animate={{
+                        opacity: dim ? 0.35 : 1,
+                        scale: isSel ? 1.04 : 1,
+                        boxShadow: isSel
+                          ? "0 0 0 2px rgba(129,140,248,0.45), 0 12px 28px -8px rgba(99,102,241,0.5)"
+                          : "inset 0 1px 0 rgba(255,255,255,0.06)",
+                      }}
                       whileHover={{ scale: 1.04 }}
-                      className={`min-w-[150px] rounded-xl border px-4 py-3 text-left transition-colors ${
+                      transition={{ type: "spring", stiffness: 360, damping: 26 }}
+                      className={`min-w-[160px] rounded-2xl border px-4 py-3.5 text-left transition-colors ${
                         isSel
-                          ? "border-indigo-400/70 bg-indigo-500/20"
-                          : "border-white/10 bg-[#13141c] hover:border-white/25"
+                          ? "border-indigo-400/75 bg-gradient-to-b from-indigo-500/25 to-indigo-500/10"
+                          : "border-white/[0.1] bg-[#12141f] hover:border-white/25 hover:bg-[#171a29]"
                       }`}
                     >
                       <div className="study-node-label font-semibold text-zinc-100">
@@ -269,6 +280,7 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
         })}
       </div>
 
+      {/* Selected Component Inspector Card */}
       <AnimatePresence mode="wait">
         <motion.div
           key={node.id}
@@ -276,8 +288,12 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.2 }}
-          className="rounded-xl border border-white/10 bg-white/[0.03] p-5 lg:p-6"
+          className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0a0b12]/80 p-5 pl-6 lg:p-6 lg:pl-7"
         >
+          <span
+            aria-hidden
+            className="absolute bottom-0 left-0 top-0 w-1 bg-gradient-to-b from-indigo-400 to-violet-500"
+          />
           <h4 className="study-heading font-semibold text-white">{cleanMathText(node.label)}</h4>
           <p className="study-prose mt-2 text-zinc-200">
             <InlineRich text={node.detail} />
@@ -287,18 +303,20 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
               {node.connectsTo.map((c) => (
                 <button
                   key={`o-${c.targetId}`}
+                  type="button"
                   onClick={() => setSelected(c.targetId)}
-                  className="study-badge rounded-full border border-indigo-400/30 bg-indigo-500/10 px-3.5 py-1.5 text-indigo-200 hover:bg-indigo-500/20"
+                  className="study-badge rounded-full border border-indigo-400/35 bg-indigo-500/12 px-3.5 py-1.5 text-indigo-200 transition hover:border-indigo-300/60 hover:bg-indigo-500/25"
                 >
                   → {labelOf(c.targetId)}{" "}
-                  <span className="text-indigo-300/60">({cleanMathText(c.relationLabel)})</span>
+                  <span className="text-indigo-300/65">({cleanMathText(c.relationLabel)})</span>
                 </button>
               ))}
               {incoming.map((e) => (
                 <button
                   key={`i-${e.from}`}
+                  type="button"
                   onClick={() => setSelected(e.from)}
-                  className="study-badge rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-zinc-300 hover:bg-white/10"
+                  className="study-badge rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.1]"
                 >
                   ← {labelOf(e.from)}{" "}
                   <span className="text-zinc-500">({cleanMathText(e.label)})</span>

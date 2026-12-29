@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, GraduationCap } from "lucide-react";
+import { BookOpenCheck, Eraser, FlaskConical, GraduationCap, Sparkles } from "lucide-react";
 import type { LearningMode } from "@/types/lesson";
 import {
   DEFAULT_STUDY_FONT_SIZE,
@@ -26,20 +26,37 @@ export function Navbar({
   const canIncrease = sizeIdx >= 0 && sizeIdx < STUDY_FONT_SIZES.length - 1;
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-white/10 bg-[#09090b]/80 px-4 backdrop-blur md:px-6">
-      <div className="flex items-center gap-2.5">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500">
-          <GraduationCap size={16} className="text-white" />
+    <header className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-white/[0.07] bg-[#07080d]/80 px-4 shadow-[0_1px_0_rgba(255,255,255,0.03)] backdrop-blur-xl md:px-6">
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-500 to-violet-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_14px_-2px_rgba(99,102,241,0.55)]">
+            <GraduationCap size={17} className="text-white" strokeWidth={2} />
+          </div>
+          <span className="text-base font-semibold tracking-tight text-white">Lectra</span>
         </div>
-        <span className="text-[15px] font-semibold tracking-tight text-white">Lectra</span>
+
+        {(isDemo || mode) && <div className="hidden h-4 w-px bg-white/10 sm:block" />}
+
         {isDemo && (
-          <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-amber-300">
+            <Sparkles size={11} />
             Demo
           </span>
         )}
+
         {mode && (
-          <span className="hidden rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-xs text-zinc-400 sm:inline">
-            {mode === "exam_focus" ? "Exam Focus" : "Deep Mastery"}
+          <span className="hidden items-center gap-1.5 rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-zinc-300 sm:inline-flex">
+            {mode === "exam_focus" ? (
+              <>
+                <BookOpenCheck size={12} className="text-sky-400" />
+                Exam Focus
+              </>
+            ) : (
+              <>
+                <FlaskConical size={12} className="text-violet-400" />
+                Deep Mastery
+              </>
+            )}
           </span>
         )}
       </div>
@@ -49,7 +66,7 @@ export function Navbar({
           <div
             role="group"
             aria-label="Lesson text size"
-            className="flex items-center overflow-hidden rounded-lg border border-white/10 bg-white/[0.04]"
+            className="flex items-center overflow-hidden rounded-xl border border-white/[0.09] bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
             <button
               type="button"
@@ -57,7 +74,7 @@ export function Navbar({
               disabled={!canDecrease}
               title="Decrease text size"
               aria-label="Decrease text size"
-              className="px-2.5 py-1.5 text-xs font-semibold text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+              className="px-2.5 py-1.5 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
             >
               A-
             </button>
@@ -65,7 +82,7 @@ export function Navbar({
               type="button"
               onClick={() => onFontSizeChange(DEFAULT_STUDY_FONT_SIZE)}
               title={`Reset text size to ${DEFAULT_STUDY_FONT_SIZE}px`}
-              className="border-x border-white/10 px-2 py-1.5 font-mono text-[11px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-200"
+              className="border-x border-white/[0.08] px-2.5 py-1.5 font-mono text-[11px] font-medium text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
             >
               {fontSize}px
             </button>
@@ -75,7 +92,7 @@ export function Navbar({
               disabled={!canIncrease}
               title="Increase text size"
               aria-label="Increase text size"
-              className="px-2.5 py-1.5 text-xs font-semibold text-zinc-300 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+              className="px-2.5 py-1.5 text-xs font-semibold text-zinc-300 transition hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
             >
               A+
             </button>
@@ -84,10 +101,13 @@ export function Navbar({
 
         {onClear && (
           <button
+            type="button"
             onClick={onClear}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/10"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
           >
-            <Eraser size={13} /> New Upload / Clear
+            <Eraser size={13} />
+            <span className="hidden sm:inline">New Upload / Clear</span>
+            <span className="sm:hidden">Clear</span>
           </button>
         )}
       </div>

@@ -5,11 +5,11 @@ import { motion } from "framer-motion";
 import { Check, Loader2, Sparkles, X } from "lucide-react";
 
 const STAGES = [
-  "Reading slides and diagrams…",
-  "Finding gaps between slides…",
-  "Writing explanations and analogies…",
-  "Designing interactive visuals…",
-  "Composing active recall quizzes…",
+  "Reading slides, text & diagrams",
+  "Identifying prerequisite gaps",
+  "Writing explanations & worked examples",
+  "Designing interactive visualizers",
+  "Composing active recall quizzes",
 ];
 
 export interface GenerationStatus {
@@ -43,9 +43,8 @@ export function GenerationLoader({
         stage: Math.min((prev.key === animKey ? prev.stage : 0) + 1, STAGES.length - 1),
         simFraction: prev.key === animKey ? prev.simFraction : 0,
       }));
-    }, 6000);
+    }, 5000);
     const barTimer = setInterval(() => {
-      // Gently advance towards 0.90 of the current batch while waiting on Gemini.
       setAnim((prev) => {
         const curFrac = prev.key === animKey ? prev.simFraction : 0;
         return {
@@ -67,10 +66,10 @@ export function GenerationLoader({
       ? (status.renderCurrent ?? 0) / status.renderTotal
       : 0;
   const inBatchProgress =
-    status.phase === "rendering" ? renderRatio * 0.15 : 0.15 + simFraction * 0.85;
+    status.phase === "rendering" ? renderRatio * 0.18 : 0.18 + simFraction * 0.82;
   const overallPercent = Math.min(
     99,
-    Math.max(2, Math.round((status.completedBatches + inBatchProgress) * batchWeight * 100)),
+    Math.max(3, Math.round((status.completedBatches + inBatchProgress) * batchWeight * 100)),
   );
 
   const rangeText =
@@ -78,101 +77,140 @@ export function GenerationLoader({
       ? `slide ${status.pageStart}`
       : `slides ${status.pageStart}–${status.pageEnd}`;
   const batchSuffix =
-    status.totalBatches > 1 ? ` (Batch ${status.batchIndex} of ${status.totalBatches})` : "";
+    status.totalBatches > 1 ? ` · Batch ${status.batchIndex} of ${status.totalBatches}` : "";
 
   const headline =
     status.phase === "rendering"
-      ? `Rendering ${rangeText}${batchSuffix}…`
-      : `Analyzing ${rangeText}${batchSuffix}…`;
+      ? `Rendering ${rangeText}`
+      : `Building lesson for ${rangeText}`;
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col items-center px-6 py-24 text-center">
+    <div className="mx-auto flex w-full max-w-xl flex-col items-center px-5 py-16 md:py-24">
       <motion.div
-        animate={{ rotate: 360 }}
-        transition={{ repeat: Infinity, duration: 3, ease: "linear" }}
-        className="mb-6 text-indigo-400"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="lectra-card w-full rounded-3xl border border-white/[0.09] p-7 text-center sm:p-9"
       >
-        <Sparkles size={36} />
-      </motion.div>
-
-      <h2 className="text-lg font-semibold text-white">{headline}</h2>
-
-      <p className="mt-2 flex items-center gap-2 text-sm text-zinc-400">
-        {status.phase === "rendering" ? (
-          status.renderTotal ? (
-            `Rendering slide ${status.renderCurrent ?? 1} of ${status.renderTotal} in your browser`
-          ) : (
-            "Preparing slides…"
-          )
-        ) : (
-          <>
-            <Loader2 size={14} className="animate-spin text-indigo-300" />
-            {STAGES[stage]}
-          </>
-        )}
-      </p>
-
-      {/* Smooth overall progress bar */}
-      <div className="mt-6 w-full space-y-2">
-        <div className="flex items-center justify-between text-xs text-zinc-500">
-          <span>
-            {status.totalBatches > 1
-              ? `Batch ${status.batchIndex} / ${status.totalBatches}`
-              : status.phase === "rendering"
-                ? "Rendering"
-                : "Analyzing"}
-          </span>
-          <span className="font-mono text-zinc-400">{overallPercent}%</span>
-        </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+        {/* Animated emblem orb */}
+        <div className="relative mx-auto mb-6 flex h-16 w-16 items-center justify-center">
           <motion.div
-            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500"
-            initial={{ width: "2%" }}
-            animate={{ width: `${overallPercent}%` }}
-            transition={{ duration: 0.45, ease: "easeOut" }}
+            animate={{ rotate: 360 }}
+            transition={{ repeat: Infinity, duration: 8, ease: "linear" }}
+            className="absolute inset-0 rounded-2xl border border-indigo-400/35 bg-gradient-to-tr from-indigo-500/20 via-transparent to-violet-500/25"
           />
+          <div className="relative flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-[#0d0f18] text-indigo-300 shadow-[0_0_24px_-4px_rgba(99,102,241,0.5)]">
+            <Sparkles size={22} />
+          </div>
         </div>
-      </div>
 
-      {/* Per-batch status pills for multi-batch decks */}
-      {status.totalBatches > 1 && (
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          {Array.from({ length: status.totalBatches }, (_, i) => {
-            const idx = i + 1;
-            const done = idx <= status.completedBatches;
-            const active = idx === status.batchIndex;
+        <div className="text-xs font-semibold uppercase tracking-[0.14em] text-indigo-300">
+          {status.phase === "rendering" ? "Preparing slides" : "AI Tutor Engine"}
+          {batchSuffix}
+        </div>
+        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white">{headline}</h2>
+
+        {/* Progress Bar */}
+        <div className="mt-6 space-y-2 text-left">
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span>
+              {status.phase === "rendering"
+                ? status.renderTotal
+                  ? `Rendering slide ${status.renderCurrent ?? 1} of ${status.renderTotal}`
+                  : "Extracting text & images…"
+                : STAGES[stage]}
+            </span>
+            <span className="font-mono font-medium text-indigo-200">{overallPercent}%</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
+            <motion.div
+              className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-sky-400"
+              initial={{ width: "3%" }}
+              animate={{ width: `${overallPercent}%` }}
+              transition={{ duration: 0.45, ease: "easeOut" }}
+            />
+          </div>
+        </div>
+
+        {/* Multi-step pipeline list */}
+        <div className="mt-6 space-y-2 rounded-2xl border border-white/[0.06] bg-black/30 p-4 text-left">
+          {STAGES.map((label, i) => {
+            const isDone = status.phase === "analyzing" && i < stage;
+            const isActive = status.phase === "analyzing" && i === stage;
             return (
-              <span
-                key={idx}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs ${
-                  done
-                    ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
-                    : active
-                      ? "border-indigo-400/50 bg-indigo-500/15 text-indigo-100"
-                      : "border-white/10 bg-white/[0.03] text-zinc-500"
-                }`}
-              >
-                {done && <Check size={11} />}
-                Batch {idx}
-              </span>
+              <div key={label} className="flex items-center gap-3 text-xs sm:text-sm">
+                <span
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                    isDone
+                      ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                      : isActive
+                        ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-200"
+                        : "border-white/10 bg-white/[0.03] text-zinc-600"
+                  }`}
+                >
+                  {isDone ? (
+                    <Check size={11} strokeWidth={2.5} />
+                  ) : isActive ? (
+                    <Loader2 size={11} className="animate-spin" />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-zinc-600" />
+                  )}
+                </span>
+                <span
+                  className={
+                    isDone
+                      ? "text-zinc-400"
+                      : isActive
+                        ? "font-medium text-white"
+                        : "text-zinc-600"
+                  }
+                >
+                  {label}
+                </span>
+              </div>
             );
           })}
         </div>
-      )}
 
-      <p className="mt-5 text-xs text-zinc-600">
-        {status.totalBatches > 1
-          ? "Batch 1 opens in ~10–20s — remaining batches finish loading in the background."
-          : "This usually takes 10–20 seconds."}
-      </p>
+        {/* Batch pills */}
+        {status.totalBatches > 1 && (
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            {Array.from({ length: status.totalBatches }, (_, i) => {
+              const idx = i + 1;
+              const done = idx <= status.completedBatches;
+              const active = idx === status.batchIndex;
+              return (
+                <span
+                  key={idx}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-xs ${
+                    done
+                      ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-200"
+                      : active
+                        ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-100"
+                        : "border-white/[0.08] bg-white/[0.02] text-zinc-500"
+                  }`}
+                >
+                  {done && <Check size={11} />}
+                  Batch {idx}
+                </span>
+              );
+            })}
+          </div>
+        )}
 
-      <button
-        type="button"
-        onClick={onCancel}
-        className="mt-7 inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-medium text-zinc-300 transition hover:border-red-400/40 hover:bg-red-500/10 hover:text-red-200"
-      >
-        <X size={14} /> Cancel
-      </button>
+        <p className="mt-5 text-xs text-zinc-500">
+          {status.totalBatches > 1
+            ? "Batch 1 opens as soon as it's ready — remaining batches load quietly in the background."
+            : "This usually takes 10–20 seconds."}
+        </p>
+
+        <button
+          type="button"
+          onClick={onCancel}
+          className="mt-6 inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-medium text-zinc-300 transition hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
+        >
+          <X size={14} /> Cancel generation
+        </button>
+      </motion.div>
     </div>
   );
 }

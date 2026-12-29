@@ -32,6 +32,14 @@ import { StudyWorkspace } from "@/components/workspace/StudyWorkspace";
 
 type Phase = "hydrating" | "upload" | "generating" | "workspace";
 
+interface ActiveBatchSession {
+  req: GenerateRequest;
+  allBatches: BatchInfo[];
+  completedMap: Map<number, LessonPlan>;
+  failedBatchIndices: number[];
+  stableLessonId: string;
+}
+
 const BACKGROUND_CONCURRENCY = 2;
 
 const freshState = (lesson: LessonPlan, isDemo: boolean): StoredWorkspaceState => ({
@@ -59,6 +67,7 @@ export default function Home() {
   const [bgStatus, setBgStatus] = useState<BackgroundBatchStatus | null>(null);
   const [fontSize, setFontSize] = useState<StudyFontSize>(DEFAULT_STUDY_FONT_SIZE);
   const abortRef = useRef<AbortController | null>(null);
+  const batchSessionRef = useRef<ActiveBatchSession | null>(null);
 
   // Hydrate from localStorage after mount (avoids SSR mismatch).
   useEffect(() => {
@@ -104,6 +113,7 @@ export default function Home() {
   const startDemo = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    batchSessionRef.current = null;
     setBgStatus(null);
     setError(null);
     setWs(freshState(DEMO_LESSON, true));
@@ -113,6 +123,7 @@ export default function Home() {
   const clearAll = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    batchSessionRef.current = null;
     clearStoredWorkspace();
     setWs(null);
     setError(null);
@@ -124,6 +135,7 @@ export default function Home() {
   const cancelForegroundGeneration = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    batchSessionRef.current = null;
     setGenStatus(null);
     setBgStatus(null);
     setError(null);
@@ -200,19 +212,18 @@ export default function Home() {
     return data.lesson;
   };
 
-  const runRemainingBatchesInBackground = (
-    req: GenerateRequest,
-    remainingBatches: BatchInfo[],
-    totalBatches: number,
-    completedMap: Map<number, LessonPlan>,
-    stableLessonId: string,
+  const runBatchesInBackground = (
+    session: ActiveBatchSession,
+    batchesToRun: BatchInfo[],
     controller: AbortController,
   ) => {
     const { signal } = controller;
+    const { req, allBatches, completedMap, stableLessonId } = session;
+    const totalBatches = allBatches.length;
     const pendingBatches = new Map<number, BatchInfo>(
-      remainingBatches.map((b) => [b.batchIndex, b]),
+      batchesToRun.map((b) => [b.batchIndex, b]),
     );
-    const failedBatches: number[] = [];
+    const failedSet = new Set<number>();
 
     const buildStatus = (): BackgroundBatchStatus | null => {
       const remaining = Array.from(pendingBatches.values()).sort(
@@ -227,24 +238,26 @@ export default function Home() {
           remainingPageEnd: remaining[remaining.length - 1].pageEnd,
         };
       }
-      if (failedBatches.length > 0) {
-        const sortedFailed = [...failedBatches].sort((a, b) => a - b);
+      if (failedSet.size > 0) {
+        const sortedFailed = Array.from(failedSet).sort((a, b) => a - b);
+        session.failedBatchIndices = sortedFailed;
         return {
           totalBatches,
           completedBatches: completedMap.size,
           activeBatchIndex: totalBatches,
           remainingPageStart: 0,
           remainingPageEnd: 0,
-          failedBatches: failedBatches.length,
+          failedBatches: sortedFailed.length,
           error: `Batch ${sortedFailed.join(", ")} couldn't load. Showing the ${completedMap.size}/${totalBatches} loaded batches.`,
         };
       }
+      session.failedBatchIndices = [];
       return null;
     };
 
     setBgStatus(buildStatus());
 
-    const queue = [...remainingBatches];
+    const queue = [...batchesToRun];
     const workerCount = Math.min(BACKGROUND_CONCURRENCY, queue.length);
 
     const worker = async () => {
@@ -271,7 +284,9 @@ export default function Home() {
 
           completedMap.set(batch.batchIndex, batchLesson);
           pendingBatches.delete(batch.batchIndex);
+          failedSet.delete(batch.batchIndex);
 
+          // Always merge sorted by batchIndex so recovered batches slot back into exact slide order.
           const mergedLesson = mergeIndexedLessonBatches(
             Array.from(completedMap.entries()).map(([batchIndex, lesson]) => ({
               batchIndex,
@@ -296,9 +311,9 @@ export default function Home() {
         } catch (err) {
           if (isAbortError(err, signal)) return;
           pendingBatches.delete(batch.batchIndex);
-          failedBatches.push(batch.batchIndex);
-          console.error(
-            `[Lectra] Background batch ${batch.batchIndex}/${totalBatches} failed:`,
+          failedSet.add(batch.batchIndex);
+          console.warn(
+            `[Lectra] Background batch ${batch.batchIndex}/${totalBatches} failed (recoverable):`,
             err,
           );
         }
@@ -316,10 +331,27 @@ export default function Home() {
     });
   };
 
+  const retryFailedBatches = () => {
+    const session = batchSessionRef.current;
+    if (!session || session.failedBatchIndices.length === 0) return;
+
+    const failedSet = new Set(session.failedBatchIndices);
+    const toRetry = session.allBatches.filter((b) => failedSet.has(b.batchIndex));
+    if (toRetry.length === 0) return;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    session.failedBatchIndices = [];
+
+    runBatchesInBackground(session, toRetry, controller);
+  };
+
   const generate = async (req: GenerateRequest) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    batchSessionRef.current = null;
     const { signal } = controller;
 
     setError(null);
@@ -390,14 +422,15 @@ export default function Home() {
 
       const remainingBatches = batches.slice(1);
       if (remainingBatches.length > 0) {
-        runRemainingBatchesInBackground(
+        const session: ActiveBatchSession = {
           req,
-          remainingBatches,
-          batches.length,
+          allBatches: batches,
           completedMap,
+          failedBatchIndices: [],
           stableLessonId,
-          controller,
-        );
+        };
+        batchSessionRef.current = session;
+        runBatchesInBackground(session, remainingBatches, controller);
       } else if (abortRef.current === controller) {
         abortRef.current = null;
       }
@@ -447,6 +480,7 @@ export default function Home() {
           backgroundStatus={bgStatus}
           onChange={update}
           onCancelBackground={cancelBackgroundGeneration}
+          onRetryFailedBatches={retryFailedBatches}
           onDismissBackgroundError={() => setBgStatus(null)}
         />
       )}
