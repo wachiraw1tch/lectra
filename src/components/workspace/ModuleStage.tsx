@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Check, ListChecks, Loader2 } from "lucide-react"
 import type { LessonModule } from "@/types/lesson";
 import { VisualRenderer } from "@/components/visuals/registry";
 import { cleanMathText } from "@/components/ui/RichText";
-import { CoreCard, ExtraCard } from "./ContentCards";
+import { CommonPitfallsCard, CoreCard, ExtraCard, WorkedExampleCard } from "./ContentCards";
 import { SideQuestDrawer } from "./SideQuestDrawer";
 
 export function ModuleStage({
@@ -50,6 +50,12 @@ export function ModuleStage({
         <CoreCard module={module} />
         <ExtraCard module={module} />
       </div>
+
+      {module.workedExample && <WorkedExampleCard example={module.workedExample} />}
+
+      {module.commonPitfalls && module.commonPitfalls.length > 0 && (
+        <CommonPitfallsCard pitfalls={module.commonPitfalls} />
+      )}
 
       {module.sideQuest && <SideQuestDrawer sideQuest={module.sideQuest} />}
 

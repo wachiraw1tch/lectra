@@ -11,10 +11,10 @@ import { NODE_ICON_KEYS } from "@/lib/visuals/nodeIcons";
 
 const S = (description?: string) => ({ type: Type.STRING, description });
 const arr = (items: object) => ({ type: Type.ARRAY, items });
-const obj = (properties: Record<string, object>, required: string[]) => ({
+const obj = (properties: Record<string, object>, required?: string[]) => ({
   type: Type.OBJECT,
   properties,
-  required,
+  ...(required && required.length > 0 ? { required } : {}),
 });
 
 const stepFlowSchema = obj(
@@ -76,6 +76,14 @@ const compareMatrixSchema = obj(
 
 const diagramSchema = obj(
   {
+    layerLabels: obj(
+      {
+        top: S("Optional 2-4 word noun phrase ONLY, max 30 chars (e.g. 'Aging Layer', 'Ready Queue', 'CPU Core'). NO sentences, colons, parentheses, or descriptions."),
+        middle: S("Optional 2-4 word noun phrase ONLY, max 30 chars. NO sentences, colons, parentheses, or descriptions."),
+        bottom: S("Optional 2-4 word noun phrase ONLY, max 30 chars. NO sentences, colons, parentheses, or descriptions."),
+      },
+      [],
+    ),
     nodes: arr(
       obj(
         {
@@ -95,35 +103,82 @@ const diagramSchema = obj(
   ["nodes"],
 );
 
-const moduleSchema = obj(
-  {
-    id: S("short unique id like m1"),
-    title: S(),
-    sourceSlides: arr({ type: Type.INTEGER }),
-    estimatedMinutes: { type: Type.INTEGER },
-    coreContent: obj({ summary: S(), keyPoints: arr(S()) }, ["summary", "keyPoints"]),
-    extraContent: obj(
-      { gapIdentified: S(), explanation: S(), analogy: S() },
-      ["gapIdentified", "explanation"],
-    ),
-    sideQuest: obj(
-      { triggerLabel: S(), title: S(), explanation: S(), takeaway: S() },
-      ["triggerLabel", "title", "explanation", "takeaway"],
-    ),
-    visual: obj(
-      {
-        type: { type: Type.STRING, enum: ["step_flow", "compare_matrix", "interactive_diagram"] },
-        title: S(),
-        subtitle: S(),
-        stepFlow: stepFlowSchema,
-        compareMatrix: compareMatrixSchema,
-        interactiveDiagram: diagramSchema,
-      },
-      ["type", "title", "subtitle"],
-    ),
-  },
-  ["id", "title", "sourceSlides", "estimatedMinutes", "coreContent", "extraContent", "visual"],
-);
+function buildModuleSchema(mode: LearningMode) {
+  const baseRequired = [
+    "id",
+    "title",
+    "sourceSlides",
+    "estimatedMinutes",
+    "coreContent",
+    "extraContent",
+    "visual",
+  ];
+  const required =
+    mode === "deep_mastery"
+      ? [...baseRequired, "detailedExplanation", "workedExample", "commonPitfalls"]
+      : baseRequired;
+
+  return obj(
+    {
+      id: S("short unique id like m1"),
+      title: S(),
+      sourceSlides: arr({ type: Type.INTEGER }),
+      estimatedMinutes: { type: Type.INTEGER },
+      coreContent: obj(
+        {
+          summary: S(),
+          keyPoints: arr(
+            S("In deep_mastery: rich teaching point formatted '**Keyword:** 2-3 sentence explanation'"),
+          ),
+        },
+        ["summary", "keyPoints"],
+      ),
+      extraContent: obj(
+        { gapIdentified: S(), explanation: S(), analogy: S() },
+        ["gapIdentified", "explanation"],
+      ),
+      detailedExplanation: arr(
+        S("Teaching paragraph explaining the why and how step-by-step (2-4 paragraphs in deep_mastery)"),
+      ),
+      workedExample: obj(
+        {
+          title: S("Title of the concrete walkthrough or worked calculation"),
+          scenario: S("Concrete problem setup, inputs, or system state"),
+          steps: arr(
+            S("Single verified numbered step with exact numbers/formulas/states, no self-corrections, no leading bullet"),
+          ),
+          result: S("Final verified answer or key outcome of the walkthrough"),
+        },
+        ["title", "scenario", "steps", "result"],
+      ),
+      commonPitfalls: arr(
+        obj(
+          {
+            mistake: S("Common misconception or exam trap students fall for"),
+            explanation: S("Clear correction explaining why the misconception is wrong and what is right"),
+          },
+          ["mistake", "explanation"],
+        ),
+      ),
+      sideQuest: obj(
+        { triggerLabel: S(), title: S(), explanation: S(), takeaway: S() },
+        ["triggerLabel", "title", "explanation", "takeaway"],
+      ),
+      visual: obj(
+        {
+          type: { type: Type.STRING, enum: ["step_flow", "compare_matrix", "interactive_diagram"] },
+          title: S(),
+          subtitle: S(),
+          stepFlow: stepFlowSchema,
+          compareMatrix: compareMatrixSchema,
+          interactiveDiagram: diagramSchema,
+        },
+        ["type", "title", "subtitle"],
+      ),
+    },
+    required,
+  );
+}
 
 const quizSchema = obj(
   {
@@ -140,16 +195,20 @@ const quizSchema = obj(
   ["id", "moduleId", "type", "prompt"],
 );
 
-export const geminiResponseSchema = obj(
-  {
-    lessonTitle: S(),
-    overview: S(),
-    detectedLanguage: S(),
-    modules: arr(moduleSchema),
-    quizzes: arr(quizSchema),
-  },
-  ["lessonTitle", "overview", "modules", "quizzes"],
-);
+export function getGeminiResponseSchema(mode: LearningMode) {
+  return obj(
+    {
+      lessonTitle: S(),
+      overview: S(),
+      detectedLanguage: S(),
+      modules: arr(buildModuleSchema(mode)),
+      quizzes: arr(quizSchema),
+    },
+    ["lessonTitle", "overview", "modules", "quizzes"],
+  );
+}
+
+export const geminiResponseSchema = getGeminiResponseSchema("exam_focus");
 
 // ---------- Zod parsing + normalization ----------
 
@@ -235,7 +294,26 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
         .map((c) => ({ targetId: s(c.targetId), relationLabel: s(c.relationLabel) })),
     }));
     if (nodes.length < 1) return null;
-    return { type: "interactive_diagram", title, subtitle, nodes };
+    const sanitizeLayerLabel = (val: unknown): string => {
+      const raw = s(val).trim();
+      if (!raw || raw.length > 60) return "";
+      const cut = raw.split(/[:\n]|--|\s-\s/)[0].replace(/\([^)]*\)/g, "").trim();
+      if (!cut) return "";
+      return cut.length > 36 ? `${cut.slice(0, 35).trimEnd()}…` : cut;
+    };
+    const rawLabels = dg.layerLabels as Rec | undefined;
+    const topLabel = rawLabels ? sanitizeLayerLabel(rawLabels.top) : "";
+    const middleLabel = rawLabels ? sanitizeLayerLabel(rawLabels.middle) : "";
+    const bottomLabel = rawLabels ? sanitizeLayerLabel(rawLabels.bottom) : "";
+    const layerLabels =
+      topLabel || middleLabel || bottomLabel
+        ? {
+            ...(topLabel ? { top: topLabel } : {}),
+            ...(middleLabel ? { middle: middleLabel } : {}),
+            ...(bottomLabel ? { bottom: bottomLabel } : {}),
+          }
+        : undefined;
+    return { type: "interactive_diagram", title, subtitle, ...(layerLabels ? { layerLabels } : {}), nodes };
   }
   return null;
 }
@@ -272,7 +350,30 @@ export function normalizeGeminiLesson(rawJson: unknown, mode: LearningMode): Les
     const core = (m.coreContent ?? {}) as Rec;
     const extra = (m.extraContent ?? {}) as Rec;
     const sq = m.sideQuest as Rec | undefined;
+    const we = m.workedExample as Rec | undefined;
     const slides = (Array.isArray(m.sourceSlides) ? m.sourceSlides : []).filter((x): x is number => typeof x === "number");
+
+    const detailedExplanation = (Array.isArray(m.detailedExplanation) ? m.detailedExplanation : [])
+      .map((p) => (typeof p === "string" ? p.trim() : ""))
+      .filter(Boolean);
+
+    const workedSteps = we && Array.isArray(we.steps)
+      ? we.steps.map((st) => (typeof st === "string" ? st.trim() : "")).filter(Boolean)
+      : [];
+    const workedExample =
+      we && (s(we.scenario).trim() || workedSteps.length > 0)
+        ? {
+            title: s(we.title, "Worked Example").trim(),
+            scenario: s(we.scenario).trim(),
+            steps: workedSteps,
+            result: s(we.result).trim(),
+          }
+        : undefined;
+
+    const commonPitfalls = a(m.commonPitfalls)
+      .map((p) => ({ mistake: s(p.mistake).trim(), explanation: s(p.explanation).trim() }))
+      .filter((p) => Boolean(p.mistake && p.explanation));
+
     modules.push({
       id: s(m.id, `m${i + 1}`),
       title: s(m.title, `Module ${i + 1}`),
@@ -287,6 +388,9 @@ export function normalizeGeminiLesson(rawJson: unknown, mode: LearningMode): Les
         explanation: s(extra.explanation),
         analogy: s(extra.analogy) || undefined,
       },
+      detailedExplanation: detailedExplanation.length > 0 ? detailedExplanation : undefined,
+      workedExample,
+      commonPitfalls: commonPitfalls.length > 0 ? commonPitfalls : undefined,
       sideQuest:
         sq && s(sq.explanation)
           ? {

@@ -37,6 +37,11 @@ export interface InteractiveDiagramVisualSpec {
   type: "interactive_diagram";
   title: string;
   subtitle: string;
+  layerLabels?: {
+    top?: string;
+    middle?: string;
+    bottom?: string;
+  };
   nodes: {
     id: string;
     label: string;
@@ -52,6 +57,18 @@ export type VisualSpec =
   | CompareMatrixVisualSpec
   | InteractiveDiagramVisualSpec;
 
+export interface WorkedExample {
+  title: string;
+  scenario: string;
+  steps: string[];
+  result: string;
+}
+
+export interface CommonPitfall {
+  mistake: string;
+  explanation: string;
+}
+
 export interface LessonModule {
   id: string;
   title: string;
@@ -59,6 +76,9 @@ export interface LessonModule {
   estimatedMinutes: number;
   coreContent: { summary: string; keyPoints: string[] };
   extraContent: { gapIdentified: string; explanation: string; analogy?: string };
+  detailedExplanation?: string[];
+  workedExample?: WorkedExample;
+  commonPitfalls?: CommonPitfall[];
   sideQuest?: {
     triggerLabel: string;
     title: string;

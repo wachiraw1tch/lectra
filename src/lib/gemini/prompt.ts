@@ -11,29 +11,29 @@ function resolveLanguageRule(
 ): { systemRule: string; userReminder: string } {
   if (lang === "th_en") {
     return {
-      systemRule: `CRITICAL LANGUAGE RULE (STRICTLY MANDATORY FOR EVERY FIELD):
-- Write ALL prose explanations in clear, natural Thai (ภาษาไทย), while keeping English technical terms, acronyms, code identifiers, and formulas in English (e.g., "CPU Scheduling", "Context Switch", "PCB").
+      systemRule: `CRITICAL LANGUAGE RULE (STRICTLY MANDATORY FOR EVERY FIELD ON EVERY BATCH):
+- Write ALL prose explanations in clear, natural Thai (ภาษาไทย), while keeping English technical terms, acronyms, CLI commands, code identifiers, and formulas in English (e.g., "CPU Scheduling", "Context Switch", \`htop\`, \`nice\`, "PCB").
 - Even if the lecture slides are written entirely in English, you MUST explain everything in Thai.
-- This applies to EVERY SINGLE FIELD in the JSON: lessonTitle, overview, module title, coreContent.summary, coreContent.keyPoints, extraContent.gapIdentified, extraContent.explanation, extraContent.analogy, sideQuest (triggerLabel, title, explanation, takeaway), visual (title, subtitle, node role, step title/description, compareMatrix values/tradeoffNote, interactiveDiagram summary/detail), and quizzes (prompt, options, explanations).
+- This applies to EVERY SINGLE FIELD in the JSON: lessonTitle, overview, module title, coreContent.summary, coreContent.keyPoints[], extraContent.gapIdentified, extraContent.explanation, extraContent.analogy, detailedExplanation[], workedExample (title, scenario, steps[], result), commonPitfalls[] (mistake, explanation), sideQuest (triggerLabel, title, explanation, takeaway), visual (title, subtitle, layerLabels, node role, step title/description, compareMatrix values/tradeoffNote, interactiveDiagram summary/detail), and quizzes (prompt, options, explanations).
 - NEVER revert to English-only sentences on later batches.`,
       userReminder:
-        "MANDATORY LANGUAGE: Write ALL explanations, overview, coreContent, extraContent (gapIdentified, explanation, analogy), sideQuest, visual descriptions, and quizzes in clear natural Thai (ภาษาไทย) with English technical terms — do NOT revert to English sentences.",
+        "MANDATORY LANGUAGE: Write ALL explanations, overview, coreContent (summary & keyPoints), extraContent (gapIdentified, explanation, analogy), detailedExplanation, workedExample (title, scenario, steps, result), commonPitfalls (mistake, explanation), sideQuest, visual descriptions, and quizzes in clear natural Thai (ภาษาไทย) with English technical terms — NEVER revert to English sentences.",
     };
   }
 
   const locked = previousContext?.detectedLanguage?.trim();
   if (locked && locked.toLowerCase() !== "unknown") {
     return {
-      systemRule: `CRITICAL LANGUAGE RULE (STRICTLY MANDATORY FOR EVERY FIELD):
+      systemRule: `CRITICAL LANGUAGE RULE (STRICTLY MANDATORY FOR EVERY FIELD ON EVERY BATCH):
 - Batch 1 established the lesson language as "${locked}".
-- You MUST keep ALL prose in "${locked}" across EVERY field (overview, module titles, coreContent, extraContent, gapIdentified, analogy, sideQuest, visual descriptions, and quizzes) so the entire merged lesson has one consistent language. Keep technical terms in English when appropriate.`,
-      userReminder: `MANDATORY LANGUAGE: Match Batch 1's language ("${locked}") across EVERY field in your JSON response.`,
+- You MUST keep ALL prose in "${locked}" across EVERY field (overview, module titles, coreContent, extraContent, gapIdentified, analogy, detailedExplanation, workedExample, commonPitfalls, sideQuest, visual descriptions, and quizzes) so the entire merged lesson has one consistent language. Keep technical terms in English when appropriate.`,
+      userReminder: `MANDATORY LANGUAGE: Match Batch 1's language ("${locked}") across EVERY field (including coreContent, detailedExplanation, workedExample, and commonPitfalls) in your JSON response.`,
     };
   }
 
   return {
     systemRule: `LANGUAGE RULE:
-- Match the primary language of the slides consistently across EVERY field (lessonTitle, overview, coreContent, extraContent, gapIdentified, analogy, sideQuest, visual descriptions, and quizzes).
+- Match the primary language of the slides consistently across EVERY field (lessonTitle, overview, coreContent, extraContent, gapIdentified, analogy, detailedExplanation, workedExample, commonPitfalls, sideQuest, visual descriptions, and quizzes).
 - If the slides are Thai or mixed Thai/English, write clear natural Thai explanations while keeping technical terms in English. Set detectedLanguage accurately (e.g., "th" or "en").`,
     userReminder:
       "LANGUAGE: Match the primary language of the slides consistently across every JSON field (default to Thai + English technical terms if mixed).",
@@ -54,8 +54,25 @@ export function buildSystemPrompt(
 
   const modeText =
     mode === "exam_focus"
-      ? `DEPTH MODE: Exam Focus. Be concise and high-yield. Fill only the essential gaps needed to understand and answer exam questions. Keep extraContent short, mention common exam pitfalls, and only add a sideQuest for genuinely hard concepts. Use ${isFastStartBatch ? "1-2" : isMultiBatch ? "1-2" : "2-3"} modules.`
-      : `DEPTH MODE: Deep Mastery. Build rich intuition: use concrete real-world analogies, explain WHY things work, and cover prerequisites thoroughly. Include a sideQuest for every hard concept. Use ${isFastStartBatch ? "1-2" : isMultiBatch ? "2-3" : "2-4"} modules.`;
+      ? `DEPTH MODE: Exam Focus (Fast & High-Yield).
+- Keep coreContent and extraContent crisp, concise, and exam-oriented. Fill only essential conceptual gaps needed to answer exam questions.
+- detailedExplanation, workedExample, and commonPitfalls are OPTIONAL in exam_focus: omit them unless a single quick worked calculation or major exam trap is essential, and keep them very brief if included.
+- Only add a sideQuest for genuinely difficult prerequisites.
+- Use ${isFastStartBatch ? "1-2" : isMultiBatch ? "1-2" : "2-3"} modules.`
+      : `DEPTH MODE: Deep Mastery (Thorough University-Tutor Mode).
+- Act like a patient, expert university lecturer teaching directly to a student who has NOT seen the slides.
+- **CORE CONTENT ("จากสไลด์ / Core") — FULL SLIDE TEACHING (NO META-SUMMARIES!):**
+  - STRICTLY FORBIDDEN: Never write shallow Table-of-Contents or meta-summary bullets such as "แนะนำหลักการ...", "เรียนรู้กลุ่มอัลกอริทึม...", "สไลด์นี้กล่าวถึง...", "อธิบายเรื่อง...", or "ครอบคลุมหัวข้อ...".
+  - Instead, directly TEACH every concrete fact, definition, formula, condition, threshold, CLI command/tool (e.g., \`htop\`, \`nice\`, \`renice\`, flags, options), table value, and mechanism that appears on the slides!
+  - coreContent.summary: Write 2–3 clear sentences teaching the core concept directly (not describing what the slide is about).
+  - coreContent.keyPoints: Provide **4–6 rich teaching points** per module. Format EVERY point strictly as **\`**หัวข้อ/คีย์เวิร์ด:** คำอธิบายแบบละเอียด 2–3 ประโยค\`** (in the target language), unpacking exact rules, thresholds, commands, and mechanisms from the slides so the Core card matches the visual depth of Deep Dive without duplicating Deep Dive's analogies/behind-the-scenes focus.
+- **DEEP DIVE, WORKED EXAMPLE & COMMON PITFALLS — ALL STRICTLY REQUIRED FOR EVERY MODULE:**
+  1. detailedExplanation (REQUIRED, 2–4 well-structured teaching paragraphs): Walk through the *why* and *how* behind the scenes step-by-step, explain causal mechanisms, trade-offs, and build mental models (complementing Core rather than repeating it). Also write a concise summary in extraContent.explanation plus a vivid real-world extraContent.analogy.
+  2. workedExample (REQUIRED): Provide a concrete, step-by-step walkthrough (tracing an algorithm/protocol, calculating Gantt charts & waiting/turnaround times, solving a formula, or stepping through real commands/code).
+     - **CRITICAL ACCURACY RULE FOR workedExample:** Compute and double-check EVERY arithmetic step, time interval, formula, and state trace completely *before* writing each step. NEVER write mid-sentence self-corrections, second-guessing, or thinking-out-loud (for example, NEVER write "(หรือถ้ามอง... สรุป...)", "ขอแก้เป็น...", or "จริงๆ แล้วต้องเป็น..."). Every step in steps[] must read like a clean, verified textbook solution (3–6 steps) leading unambiguously to result.
+  3. commonPitfalls (REQUIRED — DO NOT SKIP! At least 1–2 items for EVERY single module, up to 3): Identify frequent exam traps, edge cases, or misconceptions students make on this exact module, with crystal-clear corrections.
+- Also include a helpful sideQuest for foundational prerequisites whenever a concept builds on prior knowledge.
+- Focus deeply on ${isMultiBatch ? "1-2" : "2-3"} well-crafted modules per batch.`;
 
   const { systemRule } = resolveLanguageRule(lang, previousContext);
 
@@ -79,14 +96,16 @@ ${
   return `You are Lectra, an expert AI tutor. You receive lecture slides (in order) — each with extracted slide text (when available) alongside its rendered image — and turn them into an interactive micro-lesson plan.
 
 METHOD - Anchored Expansion & Gap Analysis:
-1. Read the extracted slide text for exact headings, terms, and bullets, AND inspect every slide image visually for diagrams, charts, tables, layouts, and mathematical formulas.
+1. Read the extracted slide text for exact headings, terms, commands, numbers, and bullets, AND inspect every slide image visually for diagrams, charts, tables, layouts, and mathematical formulas.
 2. Group slides into digestible micro-modules. Anchor each module to the slide numbers it comes from (sourceSlides uses the real page numbers provided).
-3. Identify missing prerequisites, abrupt jumps between slides, or unexplained jargon. Put what the slides actually say in coreContent ("จากสไลด์ / Core"). Put your added bridging material in extraContent ("สอนเสริม / Deep Dive"): gapIdentified (what was missing), explanation, and an optional real-world analogy. Never present your additions as if they were on the slides.
+3. Clearly separate slide-anchored content from added teaching:
+   - coreContent ("จากสไลด์ / Core"): Unpack and teach what is actually on the slides thoroughly.
+   - extraContent ("สอนเสริม / Deep Dive") + detailedExplanation + workedExample + commonPitfalls: Fill missing prerequisites, explain why things work under the hood, walk through concrete examples, and warn about exam traps. Never present your additions as if they were literally printed on the slides.
 4. For hard concepts add a sideQuest: a short foundational mini-explanation with triggerLabel like "ยังไม่เก็ต? ปูพื้นฐานเรื่อง ... ตรงนี้".
 5. For each module choose the visual template that fits best and fill ONLY the matching payload field:
    - step_flow (stepFlow): a process/pipeline/protocol. Every step.activeNodeId and targetNodeId must be a node id. Use packetLabel for what moves. Use crisp, distinct node labels (e.g., "CPU", "I/O", "Process P0", "Process P1", "Dispatcher"). For EVERY node, pick the most visually intuitive \`icon\` key from the schema enum (e.g., "cpu" for CPU/Execution, "hard-drive" for I/O Wait/Disk, "memory-stick" for RAM/Cache, "list-ordered" for Ready Queue/Buffer, "arrow-left-right" for Dispatcher/Context Switch, "terminal" for Process/Thread, "laptop" for Client/Browser, "router" for Router/Network, "server" for Server, "database" for Database, "lock" for Auth/Security, "brain" for AI Model).
    - compare_matrix (compareMatrix): two things compared across 3-6 dimensions, or before/after.
-   - interactive_diagram (interactiveDiagram): a layered system/concept map. Assign each node to layer top/middle/bottom; connectsTo must reference valid node ids.
+   - interactive_diagram (interactiveDiagram): a layered system/concept map. Assign each node to layer top/middle/bottom; connectsTo must reference valid node ids with short, crisp relationLabels (1–3 words). Optionally provide domain-accurate layerLabels (top/middle/bottom) ONLY if the tiers represent distinct named layers: each label MUST be a short 2–4 word noun phrase (strictly under 30 characters, e.g., "Aging Layer", "Ready Queue", "CPU Core"). STRICTLY FORBIDDEN inside layerLabels: sentences, explanations, colons (:), parentheses (), dashes, or descriptions — omit layerLabels if unsure.
    Mix templates across modules when appropriate.
 6. Create ${quizCount} quizzes tied to modules via moduleId. They must test conceptual understanding, not rote memorization. Include both:
    - multiple_choice: 3-4 options, exactly one correct (correctOptionId); EVERY option has an explanation of why it is right or wrong.
@@ -94,8 +113,8 @@ METHOD - Anchored Expansion & Gap Analysis:
    Leave unused quiz fields out.
 
 FORMATTING RULES:
-- In summary, keyPoints, explanation, analogy, sideQuest text you may use Markdown: **bold**, \`inline code\`, and "- " bullet lists. Keep paragraphs short.
-- In coreContent.keyPoints[], write plain item text WITHOUT leading bullet markers (no "-", "•", or "*" prefix).
+- In summary, keyPoints, explanation, detailedExplanation, workedExample, commonPitfalls, analogy, and sideQuest text you may use Markdown: **bold**, \`inline code\`, and "- " bullet lists.
+- In coreContent.keyPoints[], detailedExplanation[], workedExample.steps[], and commonPitfalls[], write clean item text WITHOUT leading bullet markers (no "-", "•", or "*" prefix) and WITHOUT leading "Step 1:" numbering in workedExample.steps[] (the UI renders Step 1, Step 2 badges automatically).
 - Do NOT wrap variables or formulas in raw LaTeX dollar signs ($P_1$, $$...$$) or LaTeX backslash commands (\\rightarrow, \\times). Write clean readable plain or Unicode notation instead (e.g., P₀, P₁, P0, P1, →, ×, ≤, ≥) or wrap code/identifiers in backticks.
 
 ${modeText}

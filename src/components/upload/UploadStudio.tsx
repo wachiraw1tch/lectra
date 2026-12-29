@@ -4,7 +4,11 @@ import { useRef, useState } from "react";
 import { AlertTriangle, BookOpenCheck, FileUp, FlaskConical, Rocket, Zap } from "lucide-react";
 import type { ApiErrorBody, LanguagePreference, LearningMode } from "@/types/lesson";
 import { getPdfPageCount } from "@/lib/pdf/renderSlides";
-import { BATCH_SIZE, createPageBatches, FIRST_BATCH_SIZE } from "@/lib/lesson/mergeBatches";
+import {
+  createPageBatches,
+  FIRST_BATCH_SIZE,
+  getBatchSizeForMode,
+} from "@/lib/lesson/mergeBatches";
 
 const MAX_PAGES = 80;
 
@@ -64,7 +68,8 @@ export function UploadStudio({
     setStart((s) => Math.min(nextEnd, Math.max(s, nextEnd - MAX_PAGES + 1, 1)));
   };
   const count = end - start + 1;
-  const batchCount = file ? createPageBatches(start, end).length : 0;
+  const activeBatchSize = getBatchSizeForMode(mode);
+  const batchCount = file ? createPageBatches(start, end, activeBatchSize).length : 0;
 
   const shownError = localError ? { error: localError, code: "LOCAL" } : error;
 
@@ -114,7 +119,7 @@ export function UploadStudio({
             <p className="pb-2 text-xs text-zinc-500">
               {count} slide{count > 1 ? "s" : ""} selected (max {MAX_PAGES})
               {batchCount > 1
-                ? ` · Fast start with first ${FIRST_BATCH_SIZE} slides, then ${batchCount - 1} background batch${batchCount - 1 > 1 ? "es" : ""} of up to ${BATCH_SIZE}.`
+                ? ` · Fast start with first ${FIRST_BATCH_SIZE} slides, then ${batchCount - 1} background batch${batchCount - 1 > 1 ? "es" : ""} of up to ${activeBatchSize}.`
                 : "."}
             </p>
           </div>

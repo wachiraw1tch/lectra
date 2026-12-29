@@ -20,7 +20,11 @@ import {
 } from "@/lib/storage";
 import { DEMO_LESSON } from "@/lib/demo/httpTcpLesson";
 import { renderPdfRangeToImages } from "@/lib/pdf/renderSlides";
-import { createPageBatches, mergeIndexedLessonBatches } from "@/lib/lesson/mergeBatches";
+import {
+  createPageBatches,
+  getBatchSizeForMode,
+  mergeIndexedLessonBatches,
+} from "@/lib/lesson/mergeBatches";
 import { Navbar } from "@/components/layout/Navbar";
 import { GenerationLoader, type GenerationStatus } from "@/components/upload/GenerationLoader";
 import { UploadStudio, type GenerateRequest } from "@/components/upload/UploadStudio";
@@ -322,7 +326,7 @@ export default function Home() {
     setBgStatus(null);
     setPhase("generating");
 
-    const batches = createPageBatches(req.startPage, req.endPage);
+    const batches = createPageBatches(req.startPage, req.endPage, getBatchSizeForMode(req.mode));
     const firstBatch = batches[0];
 
     try {

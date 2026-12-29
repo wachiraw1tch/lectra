@@ -1,7 +1,18 @@
-import type { BatchInfo, LessonModule, LessonPlan, QuizQuestion } from "@/types/lesson";
+import type {
+  BatchInfo,
+  LearningMode,
+  LessonModule,
+  LessonPlan,
+  QuizQuestion,
+} from "@/types/lesson";
 
 export const FIRST_BATCH_SIZE = 3;
 export const BATCH_SIZE = 6;
+export const DEEP_MASTERY_BATCH_SIZE = 3;
+
+export function getBatchSizeForMode(mode: LearningMode): number {
+  return mode === "deep_mastery" ? DEEP_MASTERY_BATCH_SIZE : BATCH_SIZE;
+}
 
 export interface IndexedLessonBatch {
   batchIndex: number; // 1-based batch index

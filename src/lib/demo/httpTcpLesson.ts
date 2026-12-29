@@ -30,6 +30,37 @@ export const DEMO_LESSON: LessonPlan = {
         analogy:
           "เหมือนโทรศัพท์: \"ฮัลโหล ได้ยินไหม?\" (SYN) → \"ได้ยินครับ แล้วคุณได้ยินผมไหม?\" (SYN-ACK) → \"ได้ยินเหมือนกัน\" (ACK) แล้วค่อยเริ่มคุยธุระ",
       },
+      detailedExplanation: [
+        "อินเทอร์เน็ตทำงานบนชั้น **IP** ซึ่งไม่รับประกันว่า packet จะไปถึงปลายทางครบหรือเรียงลำดับถูกต้อง ดังนั้นก่อนที่ browser จะส่งคำสั่ง `HTTP GET` ได้ จึงต้องให้ **TCP** ช่วยสร้างช่องทางที่เชื่อถือได้ (reliable connection) ขึ้นมาก่อนผ่านกระบวนการ **3-Way Handshake**",
+        "เหตุผลที่ต้องใช้ **3 ขั้นตอน** (ไม่ใช่ 2) คือทั้ง Client และ Server ต่างต้องพิสูจน์พร้อมกันว่าฝั่งตัวเอง \"ส่งออกได้\" และ \"รับกลับได้\" ขั้นแรก Client ส่ง `SYN` เพื่อแจ้งเลขเริ่มต้น (`ISN`) ของตัวเอง ขั้นสอง Server ตอบ `SYN-ACK` เพื่อยืนยันว่ารับของ Client ได้แล้ว พร้อมส่ง `ISN` ของฝั่ง Server กลับมาด้วย และขั้นสาม Client ส่ง `ACK` ยืนยันกลับไป ทำให้ Server มั่นใจว่า Client ได้ยินตัวเองเช่นกัน",
+        "เมื่อ Handshake เสร็จสิ้น ทั้งสองฝั่งจะเข้าสู่สถานะ `ESTABLISHED` และรู้เลข **Sequence Number** เริ่มต้นของกันและกันทันที จากจุดนี้ข้อมูล HTTP จะถูกหั่นเป็น TCP segment ที่มีเลขกำกับชัดเจน หากมีชิ้นใดตกหล่นระหว่างทาง ผู้รับจะรู้ทันทีและขอส่งซ้ำ (retransmit) ได้อย่างแม่นยำ",
+      ],
+      workedExample: {
+        title: "ไล่เลข Sequence & ACK ใน TCP 3-Way Handshake + ส่ง HTTP GET",
+        scenario:
+          "สมมติ Client สุ่มเลขเริ่มต้น `ISN = 100` และ Server สุ่มเลขเริ่มต้น `ISN = 300` หลังจากเชื่อมต่อสำเร็จ Client ส่งข้อความ `HTTP GET /api/users` ขนาด **120 bytes** ไปยัง Server ลองไล่ค่า `seq` และ `ack` ในแต่ละ packet ทีละขั้น",
+        steps: [
+          "**Packet 1 (Client → Server):** Client ส่ง `SYN` พร้อม `seq = 100` (ยังไม่มีข้อมูลแอป แต่ flag `SYN` กินหมายเลขลำดับเสมือน 1 ตัว)",
+          "**Packet 2 (Server → Client):** Server รับ `seq = 100` แล้วบวก 1 เพื่อบอกว่า \"ต่อไปฉันรอรับเลข 101 นะ\" จึงส่ง `SYN-ACK` พร้อม `seq = 300` และ `ack = 101` (flag `SYN` ของ Server กินลำดับเสมือน 1 ตัวเช่นกัน)",
+          "**Packet 3 (Client → Server):** Client รับ `seq = 300` แล้วบวก 1 จึงส่ง `ACK` พร้อม `seq = 101` และ `ack = 301` — ตอนนี้ทั้งสองฝั่งเข้าสู่สถานะ `ESTABLISHED`",
+          "**Packet 4 (Client → Server):** Client ส่ง `HTTP GET /api/users` ขนาด **120 bytes** โดยใช้ `seq = 101`, `ack = 301` (ข้อมูลครอบคลุม byte ที่ 101 ถึง 220)",
+          "**Packet 5 (Server → Client):** Server คำนวณเลขถัดไปที่รอรับคือ `101 + 120 = 221` จึงตอบ `ACK` กลับมาพร้อม `ack = 221` (และแนบ `200 OK` กลับไปโดยใช้ `seq = 301`)",
+        ],
+        result:
+          "หลังจบ Handshake และส่งคำขอ 120 bytes: ฝั่ง Client จะมีเลขถัดไป `seq = 221` และฝั่ง Server ยืนยันด้วย `ack = 221` — กฎทองคือ **`ack` = `seq` ที่ได้รับ + ความยาวข้อมูล (หรือ +1 สำหรับ `SYN`/`FIN`)**",
+      },
+      commonPitfalls: [
+        {
+          mistake: "เข้าใจผิดว่าค่า `ack` เพิ่มขึ้นทีละ 1 ตามจำนวน packet ที่ได้รับ",
+          explanation:
+            "ไม่จริง! TCP นับเลขเป็น **จำนวน bytes** (ไม่ใช่จำนวน packet) ถ้าได้รับข้อมูล 120 bytes ค่า `ack` จะกระโดดเพิ่มอีก 120 ทันที มีเพียง flag พิเศษอย่าง `SYN` และ `FIN` เท่านั้นที่เพิ่มเลขลำดับขึ้น 1 แม้ไม่มี payload",
+        },
+        {
+          mistake: "จำสลับว่า TCP 3-Way Handshake เป็นขั้นตอนการเข้ารหัสข้อมูล (HTTPS)",
+          explanation:
+            "TCP Handshake ทำหน้าที่เปิดช่องทางการส่งข้อมูลที่เชื่อถือได้เท่านั้น **ไม่ได้เข้ารหัส** หากเป็น `HTTPS` จะต้องทำ **TLS Handshake** ต่อจาก TCP Handshake อีกชั้นหนึ่งก่อนเริ่มส่งข้อมูล HTTP",
+        },
+      ],
       sideQuest: {
         triggerLabel: "ยังไม่เก็ต? ปูพื้นฐานเรื่อง Sequence Number ตรงนี้",
         title: "Sequence Number คืออะไร?",
@@ -104,6 +135,11 @@ export const DEMO_LESSON: LessonPlan = {
         type: "interactive_diagram",
         title: "Modern Web Request Architecture",
         subtitle: "คลิกโหนดเพื่อดูว่ามันทำงานร่วมกับส่วนอื่นอย่างไร",
+        layerLabels: {
+          top: "Client",
+          middle: "Network / Edge",
+          bottom: "Backend",
+        },
         nodes: [
           { id: "browser", label: "Browser", layer: "top", summary: "จุดเริ่มต้นของ request", detail: "Browser ถาม DNS เพื่อหา IP แล้วส่ง `HTTPS request` ไปยัง CDN edge ที่ใกล้ที่สุด", connectsTo: [{ targetId: "dns", relationLabel: "resolve" }, { targetId: "cdn", relationLabel: "HTTPS" }] },
           { id: "dns", label: "DNS Resolver", layer: "middle", summary: "แปลงชื่อเป็น IP", detail: "แปลง `example.com` เป็น IP address ของ CDN/Load Balancer และ cache ผลลัพธ์ไว้ตาม TTL", connectsTo: [] },

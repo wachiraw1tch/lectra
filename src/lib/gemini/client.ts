@@ -7,7 +7,7 @@ import type {
   LessonPlan,
 } from "@/types/lesson";
 import { buildSystemPrompt, buildUserPrompt } from "./prompt";
-import { geminiResponseSchema, normalizeGeminiLesson } from "./schema";
+import { getGeminiResponseSchema, normalizeGeminiLesson } from "./schema";
 
 export class GeminiApiError extends Error {
   constructor(
@@ -57,13 +57,14 @@ function buildModelChain(): string[] {
 }
 
 /**
- * Use the full 65536 output token ceiling on Gemini 2.5/3 models so long structured
- * JSON responses are never truncated; omit on older models so we never exceed their cap.
+ * Allocate 20480 output tokens on Gemini 2.5/3 models so rich `deep_mastery` JSON
+ * (detailedExplanation, workedExample, commonPitfalls) has generous headroom without
+ * hitting MAX_TOKENS; omit on older models so we never exceed their cap.
  */
 function getMaxOutputTokens(model: string): number | undefined {
   const normalized = model.toLowerCase();
   if (normalized.includes("2.5") || normalized.includes("3.") || normalized.includes("3-")) {
-    return 65536;
+    return 20480;
   }
   return undefined;
 }
@@ -314,6 +315,7 @@ export async function generateLessonFromSlides(
     parts.push({ inlineData: { mimeType: sl.mimeType || "image/jpeg", data: sl.base64 } });
   }
   const systemInstruction = buildSystemPrompt(mode, languagePref, batchInfo, previousContext);
+  const responseSchema = getGeminiResponseSchema(mode);
 
   const attemptedModels: string[] = [];
   let lastError: unknown;
@@ -347,7 +349,7 @@ export async function generateLessonFromSlides(
           config: {
             systemInstruction,
             responseMimeType: "application/json",
-            responseSchema: geminiResponseSchema,
+            responseSchema,
             temperature: 0.35,
             ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
             ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),

@@ -146,11 +146,34 @@ export function cleanMathText(text: string): string {
   return out;
 }
 
-/** Inline: **bold**, *italic*, `code`, and clean math/subscripts. No HTML injection. */
+function renderCodePillsAndMath(text: string, keyPrefix: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  const re = /`([^`]+)`/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let i = 0;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) out.push(cleanMathText(text.slice(last, m.index)));
+    out.push(
+      <code
+        key={`${keyPrefix}-c-${i++}`}
+        className="study-code rounded-md border border-white/10 bg-white/[0.06] px-2 py-0.5 font-mono font-normal text-indigo-200"
+      >
+        {m[1]}
+      </code>,
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(cleanMathText(text.slice(last)));
+  return out;
+}
+
+/** Inline: **bold** (including nested `code` pills), *italic* (including nested `code`), `code`, and clean math/subscripts. No HTML injection. */
 function renderInline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
-  // Match code spans first so snake_case code identifiers remain verbatim.
-  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g;
+  // Match top-level code spans first so raw asterisks inside code remain verbatim;
+  // allow nested `code` spans inside **bold** and *italic*.
+  const re = /(`[^`]+`|\*\*(?:`[^`]+`|[^*]|\*(?!\*))+\*\*|\*[^*\s](?:`[^`]+`|[^*])*\*(?!\*))/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -160,22 +183,24 @@ function renderInline(text: string): ReactNode[] {
     if (tok.startsWith("`")) {
       out.push(
         <code
-          key={i++}
+          key={`c-${i++}`}
           className="study-code rounded-md border border-white/10 bg-white/[0.06] px-2 py-0.5 font-mono text-indigo-200"
         >
           {tok.slice(1, -1)}
         </code>,
       );
     } else if (tok.startsWith("**")) {
+      const idx = i++;
       out.push(
-        <strong key={i++} className="font-semibold text-white">
-          {cleanMathText(tok.slice(2, -2))}
+        <strong key={`b-${idx}`} className="font-semibold text-white">
+          {renderCodePillsAndMath(tok.slice(2, -2), `b-${idx}`)}
         </strong>,
       );
     } else {
+      const idx = i++;
       out.push(
-        <em key={i++} className="italic text-zinc-200">
-          {cleanMathText(tok.slice(1, -1))}
+        <em key={`i-${idx}`} className="italic text-zinc-200">
+          {renderCodePillsAndMath(tok.slice(1, -1), `i-${idx}`)}
         </em>,
       );
     }
