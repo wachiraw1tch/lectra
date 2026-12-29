@@ -1,6 +1,7 @@
 "use client";
 
-import { BookOpen } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { BookOpen, RotateCcw, X, Zap } from "lucide-react";
 import type {
   BackgroundBatchStatus,
   QuizAnswerState,
@@ -11,20 +12,33 @@ import { ModuleStage } from "./ModuleStage";
 import { QuizWorkspace } from "@/components/quiz/QuizWorkspace";
 import { RichText } from "@/components/ui/RichText";
 
+export interface CacheNotice {
+  fromUpload: boolean;
+  fileName?: string;
+}
+
 export function StudyWorkspace({
   state,
+  focusMode = false,
   backgroundStatus,
+  cacheNotice,
   onChange,
   onCancelBackground,
   onRetryFailedBatches,
   onDismissBackgroundError,
+  onRegenerate,
+  onDismissCacheNotice,
 }: {
   state: StoredWorkspaceState;
+  focusMode?: boolean;
   backgroundStatus?: BackgroundBatchStatus | null;
+  cacheNotice?: CacheNotice | null;
   onChange: (updater: (s: StoredWorkspaceState) => StoredWorkspaceState) => void;
   onCancelBackground?: () => void;
   onRetryFailedBatches?: () => void;
   onDismissBackgroundError?: () => void;
+  onRegenerate?: () => void;
+  onDismissCacheNotice?: () => void;
 }) {
   const { lesson, view, activeModuleIndex, completedModuleIds, quizAnswers, quizFinished } = state;
   const currentModule = lesson.modules[activeModuleIndex] ?? lesson.modules[0];
@@ -38,6 +52,11 @@ export function StudyWorkspace({
           total: lesson.quizzes.length,
         }
       : null;
+
+  const progressRatio = Math.min(
+    1,
+    Math.max(0, completedModuleIds.length / Math.max(lesson.modules.length, 1)),
+  );
 
   const scrollTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
@@ -63,32 +82,117 @@ export function StudyWorkspace({
 
   return (
     <div className="flex w-full flex-col md:flex-row">
-      <Sidebar
-        lesson={lesson}
-        view={view}
-        activeIndex={activeModuleIndex}
-        completed={completedModuleIds}
-        quizScore={quizScore}
-        backgroundStatus={backgroundStatus}
-        onSelectModule={(i) => {
-          onChange((s) => ({ ...s, view: "study", activeModuleIndex: i }));
-          scrollTop();
-        }}
-        onSelectQuiz={() => {
-          if (isUpdating) return;
-          onChange((s) => ({ ...s, view: "quiz" }));
-          scrollTop();
-        }}
-        onCancelBackground={onCancelBackground}
-        onRetryFailedBatches={onRetryFailedBatches}
-        onDismissBackgroundError={onDismissBackgroundError}
-      />
-      <main className="min-w-0 flex-1 py-6 md:py-9">
-        <div className="w-full max-w-none px-6 lg:px-10 xl:px-12">
+      {/* 2px Warm Terracotta Reading Progress Hairline pinned along the top viewport edge */}
+      <div
+        role="progressbar"
+        aria-label="Lesson completion progress"
+        aria-valuenow={Math.round(progressRatio * 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[2px] bg-transparent print:hidden"
+      >
+        <motion.div
+          className="h-full origin-left"
+          style={{ background: "var(--progress-fill)" }}
+          initial={false}
+          animate={{ scaleX: progressRatio }}
+          transition={{ duration: 0.4, ease: "easeOut" }}
+        />
+      </div>
+
+      {!focusMode && (
+        <Sidebar
+          lesson={lesson}
+          view={view}
+          activeIndex={activeModuleIndex}
+          completed={completedModuleIds}
+          quizScore={quizScore}
+          backgroundStatus={backgroundStatus}
+          onSelectModule={(i) => {
+            onChange((s) => ({ ...s, view: "study", activeModuleIndex: i }));
+            scrollTop();
+          }}
+          onSelectQuiz={() => {
+            if (isUpdating) return;
+            onChange((s) => ({ ...s, view: "quiz" }));
+            scrollTop();
+          }}
+          onCancelBackground={onCancelBackground}
+          onRetryFailedBatches={onRetryFailedBatches}
+          onDismissBackgroundError={onDismissBackgroundError}
+        />
+      )}
+
+      <main className="min-w-0 flex-1 py-6 print:py-0 md:py-9">
+        <div
+          className={`w-full transition-[max-width] duration-200 print:max-w-none print:px-0 ${
+            focusMode
+              ? "mx-auto max-w-4xl px-6 lg:px-8"
+              : "max-w-none px-6 lg:px-10 xl:px-12"
+          }`}
+        >
+          {/* Subtle Local Cache Hit Banner + Optional Regenerate Action */}
+          <AnimatePresence>
+            {cacheNotice && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22 }}
+                className="lectra-no-print mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs print:hidden sm:text-sm"
+                style={{
+                  borderColor: "var(--success-border)",
+                  backgroundColor: "var(--success-soft)",
+                  color: "var(--success-ink)",
+                }}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border bg-[var(--bg-card)]"
+                    style={{
+                      borderColor: "var(--success-border)",
+                      color: "var(--success)",
+                    }}
+                  >
+                    <Zap size={13} />
+                  </span>
+                  <span className="font-semibold">Loaded from local cache</span>
+                  <span className="hidden text-[var(--text-secondary)] sm:inline">
+                    · Instant load, no API call
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {onRegenerate && (
+                    <button
+                      type="button"
+                      onClick={onRegenerate}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-border-strong)] hover:text-[var(--accent-ink)]"
+                      style={{ boxShadow: "var(--shadow-control)" }}
+                    >
+                      <RotateCcw size={12} />
+                      Regenerate
+                    </button>
+                  )}
+                  {onDismissCacheNotice && (
+                    <button
+                      type="button"
+                      onClick={onDismissCacheNotice}
+                      aria-label="Dismiss cache notice"
+                      className="rounded-lg p-1 opacity-70 transition hover:bg-[var(--bg-card)] hover:opacity-100"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {view === "study" ? (
             <>
               {activeModuleIndex === 0 && lesson.overview && (
-                <div className="lectra-card relative mb-7 w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-5 pl-6 lg:p-6 lg:pl-7">
+                <div className="lectra-card lectra-print-avoid relative mb-7 w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-5 pl-6 lg:p-6 lg:pl-7">
                   <span
                     aria-hidden
                     className="absolute bottom-0 left-0 top-0 w-1"

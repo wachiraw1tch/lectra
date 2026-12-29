@@ -7,6 +7,9 @@ import {
   FlaskConical,
   GraduationCap,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Printer,
   Sparkles,
 } from "lucide-react";
 import type { LearningMode } from "@/types/lesson";
@@ -24,6 +27,9 @@ export function Navbar({
   onFontSizeChange,
   theme,
   onThemeChange,
+  focusMode,
+  onToggleFocusMode,
+  onPrint,
   onClear,
 }: {
   mode?: LearningMode;
@@ -32,6 +38,9 @@ export function Navbar({
   onFontSizeChange?: (next: StudyFontSize) => void;
   theme: LectraTheme;
   onThemeChange: (next: LectraTheme) => void;
+  focusMode?: boolean;
+  onToggleFocusMode?: () => void;
+  onPrint?: () => void;
   onClear?: () => void;
 }) {
   const sizeIdx = fontSize ? STUDY_FONT_SIZES.indexOf(fontSize) : -1;
@@ -40,10 +49,37 @@ export function Navbar({
 
   return (
     <header
-      className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-[var(--border-header)] px-4 backdrop-blur-xl transition-colors md:px-6"
+      className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-[var(--border-header)] px-4 backdrop-blur-xl transition-colors print:hidden md:px-6"
       style={{ backgroundColor: "var(--bg-header)" }}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5 sm:gap-3">
+        {onToggleFocusMode && (
+          <button
+            type="button"
+            onClick={onToggleFocusMode}
+            aria-pressed={Boolean(focusMode)}
+            aria-label={focusMode ? "Show outline sidebar (F)" : "Enter focus mode (F)"}
+            title={focusMode ? "Show outline sidebar (F)" : "Focus mode — collapse outline (F)"}
+            style={
+              focusMode
+                ? {
+                    borderColor: "var(--accent-border-strong)",
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--accent-ink)",
+                  }
+                : undefined
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+              focusMode
+                ? ""
+                : "border-[var(--border-subtle)] bg-[var(--bg-control)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {focusMode ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+            <span className="hidden md:inline">{focusMode ? "Outline" : "Focus"}</span>
+          </button>
+        )}
+
         <div className="flex items-center gap-2.5">
           <div
             className="relative flex h-8 w-8 items-center justify-center rounded-xl text-[var(--text-on-accent)]"
@@ -75,7 +111,7 @@ export function Navbar({
         )}
 
         {mode && (
-          <span className="hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-pill-muted)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] sm:inline-flex">
+          <span className="hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-pill-muted)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] lg:inline-flex">
             {mode === "exam_focus" ? (
               <>
                 <BookOpenCheck size={12} style={{ color: "var(--info)" }} />
@@ -91,7 +127,7 @@ export function Navbar({
         )}
       </div>
 
-      <div className="flex items-center gap-2 sm:gap-2.5">
+      <div className="flex items-center gap-2">
         {fontSize && onFontSizeChange && (
           <div
             role="group"
@@ -113,7 +149,7 @@ export function Navbar({
               type="button"
               onClick={() => onFontSizeChange(DEFAULT_STUDY_FONT_SIZE)}
               title={`Reset text size to ${DEFAULT_STUDY_FONT_SIZE}px`}
-              className="border-x border-[var(--border-subtle)] px-2.5 py-1.5 font-mono text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+              className="border-x border-[var(--border-subtle)] px-2 py-1.5 font-mono text-[11px] font-medium text-[var(--text-muted)] transition hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
             >
               {fontSize}px
             </button>
@@ -163,6 +199,20 @@ export function Navbar({
           })}
         </div>
 
+        {onPrint && (
+          <button
+            type="button"
+            onClick={onPrint}
+            title="Print or export cheat sheet as PDF"
+            aria-label="Print or export cheat sheet as PDF"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-control)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+            style={{ boxShadow: "var(--shadow-control)" }}
+          >
+            <Printer size={13} />
+            <span className="hidden lg:inline">Print / PDF</span>
+          </button>
+        )}
+
         {onClear && (
           <button
             type="button"
@@ -171,8 +221,8 @@ export function Navbar({
             style={{ boxShadow: "var(--shadow-control)" }}
           >
             <Eraser size={13} />
-            <span className="hidden sm:inline">New Upload / Clear</span>
-            <span className="sm:hidden">Clear</span>
+            <span className="hidden xl:inline">New Upload / Clear</span>
+            <span className="xl:hidden">Clear</span>
           </button>
         )}
       </div>

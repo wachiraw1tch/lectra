@@ -7,8 +7,8 @@ export interface RenderedSlide {
   extractedText?: string;
 }
 
-const MAX_WIDTH = 640;
-const JPEG_QUALITY = 0.6;
+const MAX_WIDTH = 1024;
+const JPEG_QUALITY = 0.7;
 const MAX_TEXT_PER_SLIDE = 3000;
 
 async function loadPdfjs() {

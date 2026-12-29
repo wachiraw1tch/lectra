@@ -10,14 +10,28 @@ import type {
   StoredWorkspaceState,
 } from "@/types/lesson";
 import {
+  clearActiveLibraryId,
   clearStoredWorkspace,
   DEFAULT_STUDY_FONT_SIZE,
+  loadActiveLibraryId,
   loadStoredWorkspace,
   loadStudyFontSize,
+  saveActiveLibraryId,
   saveStoredWorkspace,
   saveStudyFontSize,
   type StudyFontSize,
 } from "@/lib/storage";
+import {
+  computePdfLessonId,
+  deleteLibraryLesson,
+  getLibraryLesson,
+  listLibraryLessons,
+  saveLibraryLesson,
+  touchLibraryLessonOpened,
+  updateLibraryLesson,
+  type FailedBatchMeta,
+  type LibraryLessonRecord,
+} from "@/lib/storage/lessonDb";
 import {
   DEFAULT_LECTRA_THEME,
   loadLectraTheme,
@@ -25,7 +39,7 @@ import {
   type LectraTheme,
 } from "@/lib/theme";
 import { DEMO_LESSON } from "@/lib/demo/httpTcpLesson";
-import { renderPdfRangeToImages } from "@/lib/pdf/renderSlides";
+import { getPdfPageCount, renderPdfRangeToImages } from "@/lib/pdf/renderSlides";
 import {
   createPageBatches,
   getBatchSizeForMode,
@@ -34,7 +48,7 @@ import {
 import { Navbar } from "@/components/layout/Navbar";
 import { GenerationLoader, type GenerationStatus } from "@/components/upload/GenerationLoader";
 import { UploadStudio, type GenerateRequest } from "@/components/upload/UploadStudio";
-import { StudyWorkspace } from "@/components/workspace/StudyWorkspace";
+import { StudyWorkspace, type CacheNotice } from "@/components/workspace/StudyWorkspace";
 
 type Phase = "hydrating" | "upload" | "generating" | "workspace";
 
@@ -46,7 +60,23 @@ interface ActiveBatchSession {
   stableLessonId: string;
 }
 
-const BACKGROUND_CONCURRENCY = 2;
+const BACKGROUND_CONCURRENCY = 3;
+const WORKER_STAGGER_MS = 300;
+
+function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 const freshState = (lesson: LessonPlan, isDemo: boolean): StoredWorkspaceState => ({
   lesson,
@@ -58,11 +88,38 @@ const freshState = (lesson: LessonPlan, isDemo: boolean): StoredWorkspaceState =
   quizFinished: false,
 });
 
+function stateFromLibraryRecord(record: LibraryLessonRecord): StoredWorkspaceState {
+  const maxIndex = Math.max(record.lesson.modules.length - 1, 0);
+  return {
+    lesson: record.lesson,
+    isDemo: false,
+    view: "study",
+    activeModuleIndex: Math.min(Math.max(record.activeModuleIndex ?? 0, 0), maxIndex),
+    completedModuleIds: record.completedModuleIds ?? [],
+    quizAnswers: record.quizAnswers ?? {},
+    quizFinished: record.quizFinished ?? false,
+  };
+}
+
 function isAbortError(err: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted) return true;
   if (err instanceof DOMException && err.name === "AbortError") return true;
   if (err instanceof Error && err.name === "AbortError") return true;
   return false;
+}
+
+function isEditableTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  return Boolean(el.closest("input, textarea, select, [contenteditable='true']"));
+}
+
+function isInteractiveTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  return Boolean(
+    el.closest("input, textarea, select, button, a, [role='button'], [contenteditable='true']"),
+  );
 }
 
 export default function Home() {
@@ -73,24 +130,68 @@ export default function Home() {
   const [bgStatus, setBgStatus] = useState<BackgroundBatchStatus | null>(null);
   const [fontSize, setFontSize] = useState<StudyFontSize>(DEFAULT_STUDY_FONT_SIZE);
   const [theme, setTheme] = useState<LectraTheme>(DEFAULT_LECTRA_THEME);
+  const [focusMode, setFocusMode] = useState(false);
+  const [libraryItems, setLibraryItems] = useState<LibraryLessonRecord[]>([]);
+  const [cacheNotice, setCacheNotice] = useState<CacheNotice | null>(null);
+
   const abortRef = useRef<AbortController | null>(null);
   const batchSessionRef = useRef<ActiveBatchSession | null>(null);
+  const activeLibraryIdRef = useRef<string | null>(null);
+  const cachedSourceReqRef = useRef<GenerateRequest | null>(null);
 
-  // Hydrate from localStorage after mount (avoids SSR mismatch).
+  const refreshLibrary = useCallback(async () => {
+    const items = await listLibraryLessons();
+    setLibraryItems(items);
+  }, []);
+
+  // Hydrate preferences, IndexedDB library, and active workspace after mount (avoids SSR mismatch).
   useEffect(() => {
-    const stored = loadStoredWorkspace();
+    let cancelled = false;
     const savedFontSize = loadStudyFontSize();
     const savedTheme = loadLectraTheme();
     /* eslint-disable react-hooks/set-state-in-effect */
     setFontSize(savedFontSize);
     setTheme(savedTheme);
-    if (stored) {
-      setWs(stored);
-      setPhase("workspace");
-    } else {
-      setPhase("upload");
-    }
     /* eslint-enable react-hooks/set-state-in-effect */
+
+    void (async () => {
+      const items = await listLibraryLessons();
+      if (!cancelled) setLibraryItems(items);
+
+      // Prefer IndexedDB record pointed to by activeLibraryId (handles large 80-page decks).
+      const activeLibId = loadActiveLibraryId();
+      if (activeLibId) {
+        const record = await getLibraryLesson(activeLibId);
+        if (!cancelled && record) {
+          activeLibraryIdRef.current = record.id;
+          setWs(stateFromLibraryRecord(record));
+          setPhase("workspace");
+          return;
+        }
+      }
+
+      // Fallback to localStorage workspace (Demo Mode or legacy lessons).
+      const stored = loadStoredWorkspace();
+      if (cancelled) return;
+      if (stored) {
+        if (!stored.isDemo) {
+          const matching = await getLibraryLesson(stored.lesson.id);
+          if (cancelled) return;
+          if (matching) {
+            activeLibraryIdRef.current = matching.id;
+            saveActiveLibraryId(matching.id);
+          }
+        }
+        setWs(stored);
+        setPhase("workspace");
+      } else {
+        setPhase("upload");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Sync font size CSS variable whenever fontSize changes.
@@ -113,6 +214,45 @@ export default function Home() {
     saveLectraTheme(next);
   }, []);
 
+  const toggleFocusMode = useCallback(() => {
+    setFocusMode((prev) => !prev);
+  }, []);
+
+  const handlePrint = useCallback(() => {
+    window.print();
+  }, []);
+
+  // Global workspace shortcuts: F (Focus Mode) and ArrowLeft / ArrowRight (Prev / Next module).
+  useEffect(() => {
+    if (phase !== "workspace") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key.toLowerCase() === "f" && !e.repeat) {
+        if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
+        e.preventDefault();
+        setFocusMode((prev) => !prev);
+        return;
+      }
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        if (e.shiftKey) return;
+        if (isInteractiveTarget(e.target) || isInteractiveTarget(document.activeElement)) return;
+        setWs((prev) => {
+          if (!prev || prev.view !== "study") return prev;
+          const delta = e.key === "ArrowRight" ? 1 : -1;
+          const nextIdx = prev.activeModuleIndex + delta;
+          if (nextIdx < 0 || nextIdx >= prev.lesson.modules.length) return prev;
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          return { ...prev, activeModuleIndex: nextIdx };
+        });
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase]);
+
   // Abort any in-flight generation on unmount.
   useEffect(() => {
     return () => {
@@ -120,20 +260,70 @@ export default function Home() {
     };
   }, []);
 
-  // Persist on every workspace change.
+  // Persist on every workspace change (localStorage + IndexedDB progress for library lessons).
   useEffect(() => {
-    if (ws) saveStoredWorkspace(ws);
+    if (!ws) return;
+    saveStoredWorkspace(ws);
+    if (!ws.isDemo && activeLibraryIdRef.current === ws.lesson.id) {
+      void updateLibraryLesson(ws.lesson.id, {
+        completedModuleIds: ws.completedModuleIds,
+        activeModuleIndex: ws.activeModuleIndex,
+        quizAnswers: ws.quizAnswers,
+        quizFinished: ws.quizFinished,
+        lastOpenedAt: Date.now(),
+      });
+    }
   }, [ws]);
 
   const update = useCallback((fn: (s: StoredWorkspaceState) => StoredWorkspaceState) => {
     setWs((s) => (s ? fn(s) : s));
   }, []);
 
+  const openFromLibrary = useCallback(
+    (record: LibraryLessonRecord, sourceReq?: GenerateRequest) => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      batchSessionRef.current = null;
+      setBgStatus(null);
+      setError(null);
+      setGenStatus(null);
+
+      activeLibraryIdRef.current = record.id;
+      saveActiveLibraryId(record.id);
+      cachedSourceReqRef.current = sourceReq ?? null;
+      setCacheNotice({ fromUpload: Boolean(sourceReq), fileName: record.fileName });
+
+      setWs(stateFromLibraryRecord(record));
+      setPhase("workspace");
+
+      void touchLibraryLessonOpened(record.id).then(() => refreshLibrary());
+    },
+    [refreshLibrary],
+  );
+
+  const handleDeleteLibraryItem = useCallback(
+    async (id: string) => {
+      await deleteLibraryLesson(id);
+      if (loadActiveLibraryId() === id) {
+        clearActiveLibraryId();
+      }
+      if (activeLibraryIdRef.current === id) {
+        activeLibraryIdRef.current = null;
+      }
+      await refreshLibrary();
+    },
+    [refreshLibrary],
+  );
+
   const startDemo = () => {
     abortRef.current?.abort();
     abortRef.current = null;
     batchSessionRef.current = null;
+    activeLibraryIdRef.current = null;
+    cachedSourceReqRef.current = null;
+    clearActiveLibraryId();
     setBgStatus(null);
+    setCacheNotice(null);
     setError(null);
     setWs(freshState(DEMO_LESSON, true));
     setPhase("workspace");
@@ -143,12 +333,17 @@ export default function Home() {
     abortRef.current?.abort();
     abortRef.current = null;
     batchSessionRef.current = null;
+    activeLibraryIdRef.current = null;
+    cachedSourceReqRef.current = null;
     clearStoredWorkspace();
+    clearActiveLibraryId();
     setWs(null);
     setError(null);
     setGenStatus(null);
     setBgStatus(null);
+    setCacheNotice(null);
     setPhase("upload");
+    void refreshLibrary();
   };
 
   const cancelForegroundGeneration = () => {
@@ -244,6 +439,17 @@ export default function Home() {
     );
     const failedSet = new Set<number>();
 
+    const buildFailedMeta = (): FailedBatchMeta | null => {
+      if (failedSet.size === 0) return null;
+      const sortedFailed = Array.from(failedSet).sort((a, b) => a - b);
+      return {
+        totalBatches,
+        completedBatches: completedMap.size,
+        failedBatchIndices: sortedFailed,
+        error: `Batch ${sortedFailed.join(", ")} couldn't load. Showing the ${completedMap.size}/${totalBatches} loaded batches.`,
+      };
+    };
+
     const buildStatus = (): BackgroundBatchStatus | null => {
       const remaining = Array.from(pendingBatches.values()).sort(
         (a, b) => a.batchIndex - b.batchIndex,
@@ -277,9 +483,15 @@ export default function Home() {
     setBgStatus(buildStatus());
 
     const queue = [...batchesToRun];
+    const autoRetried = new Set<number>();
     const workerCount = Math.min(BACKGROUND_CONCURRENCY, queue.length);
 
-    const worker = async () => {
+    const worker = async (workerIndex: number) => {
+      if (workerIndex > 0) {
+        await waitWithAbort(workerIndex * WORKER_STAGGER_MS, signal);
+        if (signal.aborted) return;
+      }
+
       while (queue.length > 0 && !signal.aborted) {
         const batch = queue.shift();
         if (!batch) break;
@@ -314,6 +526,14 @@ export default function Home() {
             stableLessonId,
           );
 
+          // Persist updated merged lesson & failed batch metadata into IndexedDB immediately.
+          void updateLibraryLesson(stableLessonId, {
+            lesson: mergedLesson,
+            title: mergedLesson.lessonTitle,
+            failedBatchMeta: buildFailedMeta(),
+            lastOpenedAt: Date.now(),
+          });
+
           // Seamlessly merge into active workspace while pinning the user's current module & scroll.
           setWs((prev) => {
             if (!prev || prev.lesson.id !== stableLessonId) return prev;
@@ -329,12 +549,31 @@ export default function Home() {
           });
         } catch (err) {
           if (isAbortError(err, signal)) return;
-          pendingBatches.delete(batch.batchIndex);
-          failedSet.add(batch.batchIndex);
-          console.warn(
-            `[Lectra] Background batch ${batch.batchIndex}/${totalBatches} failed (recoverable):`,
-            err,
-          );
+          const errCode =
+            err && typeof err === "object" && "code" in err
+              ? String((err as { code?: unknown }).code ?? "")
+              : "";
+          const canAutoRetry =
+            !autoRetried.has(batch.batchIndex) &&
+            errCode !== "INVALID_API_KEY" &&
+            errCode !== "MISSING_API_KEY" &&
+            errCode !== "PAYLOAD_TOO_LARGE";
+
+          if (canAutoRetry) {
+            autoRetried.add(batch.batchIndex);
+            queue.push(batch);
+            console.warn(
+              `[Lectra] Background batch ${batch.batchIndex}/${totalBatches} hit a transient error; re-queuing once automatically...`,
+              err,
+            );
+          } else {
+            pendingBatches.delete(batch.batchIndex);
+            failedSet.add(batch.batchIndex);
+            console.warn(
+              `[Lectra] Background batch ${batch.batchIndex}/${totalBatches} failed (recoverable):`,
+              err,
+            );
+          }
         }
 
         if (!signal.aborted) {
@@ -343,9 +582,15 @@ export default function Home() {
       }
     };
 
-    void Promise.all(Array.from({ length: workerCount }, () => worker())).finally(() => {
+    void Promise.all(Array.from({ length: workerCount }, (_, idx) => worker(idx))).finally(() => {
       if (abortRef.current === controller) {
         abortRef.current = null;
+      }
+      if (!signal.aborted) {
+        void updateLibraryLesson(stableLessonId, {
+          failedBatchMeta: buildFailedMeta(),
+          lastOpenedAt: Date.now(),
+        }).then(() => refreshLibrary());
       }
     });
   };
@@ -366,21 +611,41 @@ export default function Home() {
     runBatchesInBackground(session, toRetry, controller);
   };
 
-  const generate = async (req: GenerateRequest) => {
+  const generate = async (req: GenerateRequest, options?: { forceRegenerate?: boolean }) => {
+    setError(null);
+
+    // Compute PDF + mode SHA-256 fingerprint first and serve instant cache hit unless regenerating.
+    let fingerprint = `lesson-${Date.now()}`;
+    try {
+      fingerprint = await computePdfLessonId(req.file, req.mode);
+      if (!options?.forceRegenerate) {
+        const existing = await getLibraryLesson(fingerprint);
+        if (existing) {
+          openFromLibrary(existing, req);
+          return;
+        }
+      }
+    } catch {
+      // Proceed with fallback lesson ID if hashing fails unexpectedly
+    }
+
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     batchSessionRef.current = null;
     const { signal } = controller;
 
-    setError(null);
     setBgStatus(null);
+    setCacheNotice(null);
     setPhase("generating");
 
     const batches = createPageBatches(req.startPage, req.endPage, getBatchSizeForMode(req.mode));
     const firstBatch = batches[0];
 
     try {
+      const pdfTotalPages =
+        req.pageCount ?? (await getPdfPageCount(req.file).catch(() => req.endPage));
+
       setGenStatus({
         phase: "rendering",
         batchIndex: firstBatch.batchIndex,
@@ -427,12 +692,38 @@ export default function Home() {
         throw new DOMException("Aborted", "AbortError");
       }
 
-      const stableLessonId = `lesson-${Date.now()}`;
+      const stableLessonId = fingerprint;
       const completedMap = new Map<number, LessonPlan>([[1, batch1Lesson]]);
       const initialLesson = mergeIndexedLessonBatches(
         [{ batchIndex: 1, lesson: batch1Lesson }],
         stableLessonId,
       );
+
+      // Save Batch 1 immediately into IndexedDB and mark as active library lesson.
+      const now = Date.now();
+      activeLibraryIdRef.current = stableLessonId;
+      saveActiveLibraryId(stableLessonId);
+      cachedSourceReqRef.current = { ...req, pageCount: pdfTotalPages };
+
+      await saveLibraryLesson({
+        id: stableLessonId,
+        fileName: req.file.name,
+        title: initialLesson.lessonTitle,
+        mode: req.mode,
+        languagePref: req.languagePref,
+        pageCount: pdfTotalPages,
+        startPage: req.startPage,
+        endPage: req.endPage,
+        createdAt: now,
+        lastOpenedAt: now,
+        lesson: initialLesson,
+        failedBatchMeta: null,
+        completedModuleIds: [],
+        activeModuleIndex: 0,
+        quizAnswers: {},
+        quizFinished: false,
+      });
+      void refreshLibrary();
 
       // Immediately enter Study Workspace after Batch 1 so the user can start learning right away.
       setGenStatus(null);
@@ -442,7 +733,7 @@ export default function Home() {
       const remainingBatches = batches.slice(1);
       if (remainingBatches.length > 0) {
         const session: ActiveBatchSession = {
-          req,
+          req: { ...req, pageCount: pdfTotalPages },
           allBatches: batches,
           completedMap,
           failedBatchIndices: [],
@@ -479,6 +770,13 @@ export default function Home() {
     }
   };
 
+  const handleRegenerate = () => {
+    const req = cachedSourceReqRef.current;
+    if (!req) return;
+    setCacheNotice(null);
+    void generate(req, { forceRegenerate: true });
+  };
+
   return (
     <div className="min-h-screen">
       <Navbar
@@ -488,21 +786,38 @@ export default function Home() {
         onFontSizeChange={phase === "workspace" ? handleFontSizeChange : undefined}
         theme={theme}
         onThemeChange={handleThemeChange}
+        focusMode={phase === "workspace" ? focusMode : false}
+        onToggleFocusMode={phase === "workspace" ? toggleFocusMode : undefined}
+        onPrint={phase === "workspace" ? handlePrint : undefined}
         onClear={phase === "workspace" ? clearAll : undefined}
       />
       {phase === "hydrating" && null}
-      {phase === "upload" && <UploadStudio error={error} onGenerate={generate} onDemo={startDemo} />}
+      {phase === "upload" && (
+        <UploadStudio
+          error={error}
+          libraryItems={libraryItems}
+          onGenerate={(req) => void generate(req)}
+          onDemo={startDemo}
+          onOpenLibraryItem={(rec) => openFromLibrary(rec)}
+          onDeleteLibraryItem={(id) => void handleDeleteLibraryItem(id)}
+          onCacheHit={(rec, sourceReq) => openFromLibrary(rec, sourceReq)}
+        />
+      )}
       {phase === "generating" && genStatus && (
         <GenerationLoader status={genStatus} onCancel={cancelForegroundGeneration} />
       )}
       {phase === "workspace" && ws && (
         <StudyWorkspace
           state={ws}
+          focusMode={focusMode}
           backgroundStatus={bgStatus}
+          cacheNotice={cacheNotice}
           onChange={update}
           onCancelBackground={cancelBackgroundGeneration}
           onRetryFailedBatches={retryFailedBatches}
           onDismissBackgroundError={() => setBgStatus(null)}
+          onRegenerate={cacheNotice?.fromUpload ? handleRegenerate : undefined}
+          onDismissCacheNotice={() => setCacheNotice(null)}
         />
       )}
     </div>

@@ -35,7 +35,7 @@ export function CoreCard({ module }: { module: LessonModule }) {
     .filter(Boolean);
 
   return (
-    <section className="lectra-card relative overflow-hidden rounded-2xl border border-[var(--border-card)] p-6 lg:p-8">
+    <section className="lectra-card lectra-print-avoid relative overflow-hidden rounded-2xl border border-[var(--border-card)] p-6 lg:p-8">
       <div
         aria-hidden
         className="absolute inset-x-0 top-0 h-[3px]"
@@ -78,7 +78,7 @@ export function ExtraCard({ module }: { module: LessonModule }) {
     .filter(Boolean);
 
   return (
-    <section className="lectra-card relative overflow-hidden rounded-2xl border border-[var(--border-card)] p-6 lg:p-8">
+    <section className="lectra-card lectra-print-avoid relative overflow-hidden rounded-2xl border border-[var(--border-card)] p-6 lg:p-8">
       <div
         aria-hidden
         className="absolute inset-x-0 top-0 h-[3px]"
@@ -192,7 +192,7 @@ export function WorkedExampleCard({ example }: { example: WorkedExample }) {
 
       {/* Scenario well */}
       {example.scenario && (
-        <div className="lectra-inset mb-7 rounded-2xl border border-[var(--border-subtle)] p-5 lg:p-6">
+        <div className="lectra-inset lectra-print-avoid mb-7 rounded-2xl border border-[var(--border-subtle)] p-5 lg:p-6">
           <div
             className="study-badge mb-2 font-semibold uppercase tracking-[0.12em]"
             style={{ color: "var(--accent-ink)" }}
@@ -209,7 +209,7 @@ export function WorkedExampleCard({ example }: { example: WorkedExample }) {
           {steps.map((step, i) => {
             const isLast = i === steps.length - 1;
             return (
-              <li key={i} className="relative flex items-start gap-4 sm:gap-5">
+              <li key={i} className="lectra-print-avoid relative flex items-start gap-4 sm:gap-5">
                 {/* Timeline rail + clean editorial step badge */}
                 <div className="relative flex flex-col items-center self-stretch">
                   <span
@@ -249,7 +249,7 @@ export function WorkedExampleCard({ example }: { example: WorkedExample }) {
       {/* Standout Result summary banner */}
       {example.result && (
         <div
-          className="mt-7 flex items-start gap-3.5 rounded-2xl border p-5 lg:p-6"
+          className="lectra-print-avoid mt-7 flex items-start gap-3.5 rounded-2xl border p-5 lg:p-6"
           style={{
             borderColor: "var(--success-border)",
             backgroundColor: "var(--success-soft)",
@@ -307,7 +307,7 @@ export function CommonPitfallsCard({ pitfalls }: { pitfalls: CommonPitfall[] }) 
         {pitfalls.map((item, i) => (
           <div
             key={i}
-            className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[var(--border-subtle)] xl:grid-cols-2"
+            className="lectra-print-avoid grid grid-cols-1 overflow-hidden rounded-2xl border border-[var(--border-subtle)] xl:grid-cols-2"
           >
             {/* Misconception column */}
             <div

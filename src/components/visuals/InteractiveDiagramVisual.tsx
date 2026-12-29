@@ -166,7 +166,7 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
         className="lectra-stage-grid relative space-y-16 overflow-hidden rounded-2xl border border-[var(--border-subtle)] px-6 py-9"
       >
         {/* Subtle top-right interaction hint */}
-        <div className="pointer-events-none absolute right-4 top-3.5 z-10 hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] sm:inline-flex">
+        <div className="lectra-no-print pointer-events-none absolute right-4 top-3.5 z-10 hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] print:hidden sm:inline-flex">
           <MousePointerClick size={12} style={{ color: "var(--accent)" }} />
           Click any node to inspect
         </div>

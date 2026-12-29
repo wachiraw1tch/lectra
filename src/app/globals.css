@@ -166,6 +166,7 @@
   --step-via-tag-text: #5E5D59;
 
   --step-idle-shadow: 0 1px 2px rgba(26, 26, 25, 0.04);
+  --step-sublabel: #5E5D59;
   --step-packet-ready-bg: #C95D3A;
   --step-packet-ready-border: #B24C2B;
   --step-packet-transit-bg: linear-gradient(90deg, #C95D3A 0%, #2563A8 100%);
@@ -403,6 +404,7 @@
   --step-via-tag-text: rgba(196, 181, 253, 0.9);
 
   --step-idle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --step-sublabel: #B5B8C6;
   --step-packet-ready-bg: linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%);
   --step-packet-ready-border: rgba(165, 180, 252, 0.5);
   --step-packet-transit-bg: linear-gradient(90deg, #6366f1 0%, #8b5cf6 52%, rgba(16, 185, 129, 0.92) 100%);
@@ -580,4 +582,229 @@ input:focus-visible {
 .study-title {
   font-size: calc(var(--lectra-font-size, 24px) * 1.4);
   line-height: 1.25;
+}
+
+/* Editorial keyboard shortcut keycap */
+.lectra-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  box-shadow: 0 1px 0 var(--border-strong);
+}
+
+/* ==========================================================================
+   1-Click Print / Export Cheat Sheet (@media print)
+   Forces crisp Paper Light editorial ink even when printing from Midnight Dark
+   ========================================================================== */
+@page {
+  margin: 14mm;
+}
+
+@media print {
+  :root,
+  [data-theme="paper"],
+  [data-theme="midnight"] {
+    color-scheme: light !important;
+    --lectra-font-size: 13.5px;
+
+    --bg-canvas: #FFFFFF;
+    --bg-sidebar: #FFFFFF;
+    --bg-sidebar-footer: #FFFFFF;
+    --bg-header: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --bg-card-surface: #FFFFFF;
+    --bg-card-subtle: #FAF9F5;
+    --bg-inset: #FAF9F5;
+    --bg-stage: #FFFFFF;
+    --bg-node: #FFFFFF;
+    --bg-node-idle: #FAF9F5;
+    --bg-pill-muted: #F3F1EA;
+    --bg-progress-track: #E6E3DA;
+
+    --border-subtle: #D6D2C4;
+    --border-strong: #C4BFAE;
+    --border-card: #D6D2C4;
+    --border-divider: #E6E3DA;
+
+    --shadow-card: none;
+    --shadow-inset: none;
+    --shadow-control: none;
+    --shadow-cta: none;
+    --shadow-pill: none;
+
+    --text-primary: #1A1A19;
+    --text-secondary: #4A4945;
+    --text-muted: #5E5D59;
+    --text-on-accent: #FFFFFF;
+
+    --accent: #C95D3A;
+    --accent-ink: #A34324;
+    --accent-soft: #FDF1EC;
+    --accent-border: rgba(201, 93, 58, 0.4);
+    --accent-border-strong: rgba(201, 93, 58, 0.55);
+
+    --info: #2563A8;
+    --info-ink: #1D4E87;
+    --info-soft: #EEF4FA;
+    --info-border: #C8DAEE;
+    --info-bar: #2563A8;
+
+    --success: #1E7E52;
+    --success-ink: #176240;
+    --success-soft: #EDF7F2;
+    --success-border: #C1E2D2;
+    --success-bar: #1E7E52;
+
+    --warning: #B4690E;
+    --warning-ink: #8C4E07;
+    --warning-soft: #FEF7EC;
+    --warning-border: #EBD2AA;
+    --warning-bar: #C47616;
+
+    --danger: #B83232;
+    --danger-ink: #912323;
+    --danger-soft: #FDF0F0;
+    --danger-border: #ECC8C8;
+    --danger-bar: #B83232;
+
+    --plum: #6D3FA6;
+    --plum-ink: #573087;
+    --plum-soft: #F5F0FA;
+    --plum-border: #DECFEB;
+    --plum-bar: #7A4BB3;
+
+    --code-bg: #EDEAE1;
+    --code-border: #D6D2C4;
+    --code-text: #1A1A19;
+    --code-shadow: none;
+
+    --codeblock-bg: #F5F3EC;
+    --codeblock-border: #D6D2C4;
+    --codeblock-text: #1A1A19;
+
+    --stage-dot: rgba(26, 26, 25, 0.08);
+    --body-bg-image: none;
+
+    --step-rail: #D6D2C4;
+    --step-edge-right: linear-gradient(90deg, #C95D3A 0%, #2563A8 100%);
+    --step-edge-left: linear-gradient(270deg, #C95D3A 0%, #2563A8 100%);
+    --step-edge-shadow: none;
+    --step-chevron-bg: #FFFFFF;
+    --step-chevron-border: #2563A8;
+    --step-chevron-text: #2563A8;
+    --step-chevron-shadow: none;
+    --step-sender-border: #C95D3A;
+    --step-sender-tint: #FDF1EC;
+    --step-sender-text: #B24C2B;
+    --step-sender-shadow: none;
+    --step-sender-tag-bg: #FDF1EC;
+    --step-sender-tag-border: rgba(201, 93, 58, 0.4);
+    --step-sender-tag-text: #A34324;
+    --step-sender-dot: #C95D3A;
+    --step-receiver-border: #2563A8;
+    --step-receiver-tint: #EEF4FA;
+    --step-receiver-text: #1D4E87;
+    --step-receiver-shadow: none;
+    --step-receiver-tag-bg: #EEF4FA;
+    --step-receiver-tag-border: #C8DAEE;
+    --step-receiver-tag-text: #1D4E87;
+    --step-via-border: #C5C0B2;
+    --step-via-tint: #F3F1EA;
+    --step-via-text: #5E5D59;
+    --step-via-shadow: none;
+    --step-via-tag-bg: #F3F1EA;
+    --step-via-tag-border: #D6D2C4;
+    --step-via-tag-text: #5E5D59;
+    --step-idle-shadow: none;
+    --step-sublabel: #4A4945;
+    --step-packet-ready-bg: #C95D3A;
+    --step-packet-ready-border: #B24C2B;
+    --step-packet-transit-bg: #C95D3A;
+    --step-packet-transit-border: #B24C2B;
+    --step-packet-shadow: none;
+    --step-explain-bar-ready: #C95D3A;
+    --step-explain-bar-transit: #C95D3A;
+
+    --diagram-edge-idle: rgba(26, 26, 25, 0.25);
+    --diagram-edge-hot: #C95D3A;
+    --diagram-pill-bg: #FFFFFF;
+    --diagram-pill-border: #C95D3A;
+    --diagram-pill-text: #A34324;
+    --diagram-pill-shadow: none;
+    --diagram-node-sel-bg: #FDF1EC;
+    --diagram-node-sel-border: #C95D3A;
+    --diagram-node-sel-shadow: none;
+
+    --cmp-indigo-bg: #EEF3FA;
+    --cmp-indigo-border: #C8D7EC;
+    --cmp-indigo-bar: #2B5C94;
+    --cmp-indigo-text: #1F4775;
+    --cmp-indigo-ring: rgba(43, 92, 148, 0.45);
+    --cmp-indigo-pill-bg: #2B5C94;
+    --cmp-indigo-pill-text: #FFFFFF;
+
+    --cmp-cyan-bg: #EDF6F6;
+    --cmp-cyan-border: #C2DFDF;
+    --cmp-cyan-bar: #1F6F78;
+    --cmp-cyan-text: #16555C;
+    --cmp-cyan-ring: rgba(31, 111, 120, 0.45);
+    --cmp-cyan-pill-bg: #1F6F78;
+    --cmp-cyan-pill-text: #FFFFFF;
+
+    --cmp-emerald-bg: #EDF7F2;
+    --cmp-emerald-border: #C1E2D2;
+    --cmp-emerald-bar: #1E7E52;
+    --cmp-emerald-text: #176240;
+    --cmp-emerald-ring: rgba(30, 126, 82, 0.45);
+    --cmp-emerald-pill-bg: #1E7E52;
+    --cmp-emerald-pill-text: #FFFFFF;
+
+    --cmp-amber-bg: #FEF7EC;
+    --cmp-amber-border: #EBD2AA;
+    --cmp-amber-bar: #B4690E;
+    --cmp-amber-text: #8C4E07;
+    --cmp-amber-ring: rgba(180, 105, 14, 0.45);
+    --cmp-amber-pill-bg: #B4690E;
+    --cmp-amber-pill-text: #FFFFFF;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    background-image: none !important;
+    color: #1A1A19 !important;
+  }
+
+  header,
+  aside,
+  footer,
+  .lectra-no-print {
+    display: none !important;
+  }
+
+  .lectra-card {
+    background: #FFFFFF !important;
+    box-shadow: none !important;
+    border-color: #D6D2C4 !important;
+  }
+
+  .lectra-print-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

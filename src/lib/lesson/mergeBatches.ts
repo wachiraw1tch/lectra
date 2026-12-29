@@ -8,7 +8,8 @@ import type {
 
 export const FIRST_BATCH_SIZE = 3;
 export const BATCH_SIZE = 6;
-export const DEEP_MASTERY_BATCH_SIZE = 3;
+export const DEEP_MASTERY_BATCH_SIZE = 6;
+export const TAIL_MERGE_MAX_LEFTOVER = 2;
 
 export function getBatchSizeForMode(mode: LearningMode): number {
   return mode === "deep_mastery" ? DEEP_MASTERY_BATCH_SIZE : BATCH_SIZE;
@@ -23,6 +24,8 @@ export interface IndexedLessonBatch {
  * Splits [startPage..endPage] into sequential batches:
  * - Batch 1 uses `firstBatchSize` (default 3 slides) for fast time-to-first-lesson.
  * - Remaining batches use `batchSize` (default 6 slides) in the background.
+ * - Tail Merge: if the final leftover batch has 1–2 slides, merge it into the preceding
+ *   batch instead of firing a separate API call.
  */
 export function createPageBatches(
   startPage: number,
@@ -36,6 +39,14 @@ export function createPageBatches(
     ranges.push({ pageStart: startPage, pageEnd: firstEnd });
     for (let p = firstEnd + 1; p <= endPage; p += batchSize) {
       ranges.push({ pageStart: p, pageEnd: Math.min(p + batchSize - 1, endPage) });
+    }
+    if (ranges.length >= 2) {
+      const last = ranges[ranges.length - 1];
+      const leftoverCount = last.pageEnd - last.pageStart + 1;
+      if (leftoverCount <= TAIL_MERGE_MAX_LEFTOVER) {
+        ranges[ranges.length - 2].pageEnd = last.pageEnd;
+        ranges.pop();
+      }
     }
   }
   const totalBatches = ranges.length;

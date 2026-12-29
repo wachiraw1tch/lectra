@@ -49,7 +49,7 @@ export function buildSystemPrompt(
   const isMultiBatch = Boolean(batchInfo && batchInfo.totalBatches > 1);
   const batchSlideCount = batchInfo ? batchInfo.pageEnd - batchInfo.pageStart + 1 : 0;
   const isFastStartBatch = Boolean(
-    isMultiBatch && batchInfo?.batchIndex === 1 && batchSlideCount <= 3,
+    batchInfo && batchInfo.batchIndex === 1 && batchSlideCount <= 5,
   );
 
   const modeText =
@@ -58,7 +58,7 @@ export function buildSystemPrompt(
 - Keep coreContent and extraContent crisp, concise, and exam-oriented. Fill only essential conceptual gaps needed to answer exam questions.
 - detailedExplanation, workedExample, and commonPitfalls are OPTIONAL in exam_focus: omit them unless a single quick worked calculation or major exam trap is essential, and keep them very brief if included.
 - Only add a sideQuest for genuinely difficult prerequisites.
-- Use ${isFastStartBatch ? "1-2" : isMultiBatch ? "1-2" : "2-3"} modules.`
+- Consolidate related slides in this batch into ${isFastStartBatch ? "1-2" : isMultiBatch ? "1-2" : "2-3"} cohesive, high-signal modules (avoid creating 1-slide micro-modules unless a slide introduces a completely distinct major topic).`
       : `DEPTH MODE: Deep Mastery (Thorough University-Tutor Mode).
 - Act like a patient, expert university lecturer teaching directly to a student who has NOT seen the slides.
 - **CORE CONTENT ("จากสไลด์ / Core") — FULL SLIDE TEACHING (NO META-SUMMARIES!):**
@@ -72,7 +72,7 @@ export function buildSystemPrompt(
      - **CRITICAL ACCURACY RULE FOR workedExample:** Compute and double-check EVERY arithmetic step, time interval, formula, and state trace completely *before* writing each step. NEVER write mid-sentence self-corrections, second-guessing, or thinking-out-loud (for example, NEVER write "(หรือถ้ามอง... สรุป...)", "ขอแก้เป็น...", or "จริงๆ แล้วต้องเป็น..."). Every step in steps[] must read like a clean, verified textbook solution (3–6 steps) leading unambiguously to result.
   3. commonPitfalls (REQUIRED — DO NOT SKIP! At least 1–2 items for EVERY single module, up to 3): Identify frequent exam traps, edge cases, or misconceptions students make on this exact module, with crystal-clear corrections.
 - Also include a helpful sideQuest for foundational prerequisites whenever a concept builds on prior knowledge.
-- Focus deeply on ${isMultiBatch ? "1-2" : "2-3"} well-crafted modules per batch.`;
+- **MODULE CONSOLIDATION (AVOID 1-SLIDE MICRO-MODULES & TOKEN BLOAT):** Consolidate related slides in this batch into **${isMultiBatch ? "1–2" : "2–3"} cohesive, high-signal modules** (grouping 3–6 related slides into a single comprehensive module whenever they belong to the same topic or workflow; skip or fold title/agenda/divider slides into the main module). Do NOT create separate 1-slide micro-modules unless a slide introduces a completely distinct major topic. Keep every module's coreContent, detailedExplanation, workedExample, and commonPitfalls thorough, concrete, and free of repetitive filler.`;
 
   const { systemRule } = resolveLanguageRule(lang, previousContext);
 
@@ -91,13 +91,13 @@ ${
 }`
       : "";
 
-  const quizCount = isFastStartBatch ? "1-2" : isMultiBatch ? "2-3" : "4-6";
+  const quizCount = isFastStartBatch ? "1-2" : isMultiBatch ? "2" : "4-5";
 
   return `You are Lectra, an expert AI tutor. You receive lecture slides (in order) — each with extracted slide text (when available) alongside its rendered image — and turn them into an interactive micro-lesson plan.
 
 METHOD - Anchored Expansion & Gap Analysis:
 1. Read the extracted slide text for exact headings, terms, commands, numbers, and bullets, AND inspect every slide image visually for diagrams, charts, tables, layouts, and mathematical formulas.
-2. Group slides into digestible micro-modules. Anchor each module to the slide numbers it comes from (sourceSlides uses the real page numbers provided).
+2. Consolidate related slides into **1–2 cohesive, high-signal modules** per batch (avoid 1-slide micro-modules unless a slide introduces a completely distinct major topic). Anchor each module to all real slide page numbers it covers in sourceSlides.
 3. Clearly separate slide-anchored content from added teaching:
    - coreContent ("จากสไลด์ / Core"): Unpack and teach what is actually on the slides thoroughly.
    - extraContent ("สอนเสริม / Deep Dive") + detailedExplanation + workedExample + commonPitfalls: Fill missing prerequisites, explain why things work under the hood, walk through concrete examples, and warn about exam traps. Never present your additions as if they were literally printed on the slides.

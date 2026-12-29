@@ -32,8 +32,16 @@ export function GenerationLoader({
 }) {
   const animKey = `${status.batchIndex}-${status.phase}`;
   const [anim, setAnim] = useState({ key: animKey, stage: 0, simFraction: 0 });
+  const [elapsedSec, setElapsedSec] = useState(0);
   const stage = anim.key === animKey ? anim.stage : 0;
   const simFraction = anim.key === animKey ? anim.simFraction : 0;
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     if (status.phase !== "analyzing") return;
@@ -43,33 +51,34 @@ export function GenerationLoader({
         stage: Math.min((prev.key === animKey ? prev.stage : 0) + 1, STAGES.length - 1),
         simFraction: prev.key === animKey ? prev.simFraction : 0,
       }));
-    }, 5000);
+    }, 4500);
     const barTimer = setInterval(() => {
       setAnim((prev) => {
         const curFrac = prev.key === animKey ? prev.simFraction : 0;
         return {
           key: animKey,
           stage: prev.key === animKey ? prev.stage : 0,
-          simFraction: curFrac + (0.9 - curFrac) * 0.08,
+          simFraction: curFrac + (0.94 - curFrac) * 0.08,
         };
       });
-    }, 900);
+    }, 800);
     return () => {
       clearInterval(stageTimer);
       clearInterval(barTimer);
     };
   }, [status.phase, animKey]);
 
-  const batchWeight = 1 / Math.max(status.totalBatches, 1);
   const renderRatio =
     status.renderTotal && status.renderTotal > 0
       ? (status.renderCurrent ?? 0) / status.renderTotal
       : 0;
-  const inBatchProgress =
-    status.phase === "rendering" ? renderRatio * 0.18 : 0.18 + simFraction * 0.82;
-  const overallPercent = Math.min(
-    99,
-    Math.max(3, Math.round((status.completedBatches + inBatchProgress) * batchWeight * 100)),
+  // Track Batch 1 progress directly (0% -> 95%) since Batch 1 opens the workspace immediately.
+  const batchPercent = Math.min(
+    95,
+    Math.max(
+      4,
+      Math.round((status.phase === "rendering" ? renderRatio * 0.2 : 0.2 + simFraction * 0.8) * 100),
+    ),
   );
 
   const rangeText =
@@ -123,24 +132,27 @@ export function GenerationLoader({
 
         {/* Progress Bar */}
         <div className="mt-6 space-y-2 text-left">
-          <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+            <span className="truncate">
               {status.phase === "rendering"
                 ? status.renderTotal
                   ? `Rendering slide ${status.renderCurrent ?? 1} of ${status.renderTotal}`
                   : "Extracting text & images…"
                 : STAGES[stage]}
             </span>
-            <span className="font-mono font-semibold" style={{ color: "var(--accent-ink)" }}>
-              {overallPercent}%
+            <span className="flex shrink-0 items-center gap-2 font-mono">
+              <span className="text-[var(--text-muted)]">{elapsedSec}s</span>
+              <span className="font-semibold" style={{ color: "var(--accent-ink)" }}>
+                {batchPercent}%
+              </span>
             </span>
           </div>
           <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-progress-track)]">
             <motion.div
               className="h-full rounded-full"
               style={{ background: "var(--progress-fill)" }}
-              initial={{ width: "3%" }}
-              animate={{ width: `${overallPercent}%` }}
+              initial={{ width: "4%" }}
+              animate={{ width: `${batchPercent}%` }}
               transition={{ duration: 0.45, ease: "easeOut" }}
             />
           </div>
@@ -239,9 +251,11 @@ export function GenerationLoader({
         )}
 
         <p className="mt-5 text-xs text-[var(--text-muted)]">
-          {status.totalBatches > 1
-            ? "Batch 1 opens as soon as it's ready — remaining batches load quietly in the background."
-            : "This usually takes 10–20 seconds."}
+          {elapsedSec >= 25
+            ? "Still working — automatically switching to a backup model if Gemini is busy."
+            : status.totalBatches > 1
+              ? "Batch 1 opens as soon as it's ready — remaining batches load quietly in the background."
+              : "This usually takes 10–25 seconds."}
         </p>
 
         <button

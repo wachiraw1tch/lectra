@@ -1,0 +1,244 @@
+import type {
+  LanguagePreference,
+  LearningMode,
+  LessonPlan,
+  QuizAnswerState,
+} from "@/types/lesson";
+
+export interface FailedBatchMeta {
+  totalBatches: number;
+  completedBatches: number;
+  failedBatchIndices: number[];
+  error?: string;
+}
+
+export interface LibraryLessonRecord {
+  id: string; // SHA-256 hex digest of PDF ArrayBuffer + learning mode
+  fileName: string;
+  title: string;
+  mode: LearningMode;
+  languagePref?: LanguagePreference;
+  pageCount: number;
+  startPage?: number;
+  endPage?: number;
+  createdAt: number;
+  lastOpenedAt: number;
+  lesson: LessonPlan;
+  failedBatchMeta?: FailedBatchMeta | null;
+  completedModuleIds: string[];
+  activeModuleIndex?: number;
+  quizAnswers?: Record<string, QuizAnswerState>;
+  quizFinished?: boolean;
+}
+
+const DB_NAME = "lectra-library-v1";
+const DB_VERSION = 1;
+const STORE_NAME = "lessons";
+
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openLessonDb(): Promise<IDBDatabase | null> {
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") {
+    return Promise.resolve(null);
+  }
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    try {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          const store = db.createObjectStore(STORE_NAME, { keyPath: "id" });
+          store.createIndex("lastOpenedAt", "lastOpenedAt", { unique: false });
+        }
+      };
+
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+
+      req.onblocked = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+    } catch {
+      dbPromise = null;
+      resolve(null);
+    }
+  });
+
+  return dbPromise;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+/** Deterministic fallback hash for non-secure contexts where crypto.subtle is unavailable. */
+function fallbackHashHex(data: Uint8Array, extra: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  let h3 = 0x85ebca6b;
+  let h4 = 0xc2b2ae35;
+  for (let i = 0; i < data.length; i++) {
+    const b = data[i];
+    h1 = Math.imul(h1 ^ b, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((b + i) & 0xff), 0x27d4eb2d) >>> 0;
+    h3 = Math.imul(h3 ^ b, 0x165667b1) >>> 0;
+    h4 = (Math.imul(h4, 31) + b + i) >>> 0;
+  }
+  for (let i = 0; i < extra.length; i++) {
+    const c = extra.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x27d4eb2d) >>> 0;
+  }
+  return [h1, h2, h3, h4].map((v) => v.toString(16).padStart(8, "0")).join("");
+}
+
+/**
+ * Computes a stable fingerprint ID from the uploaded PDF bytes + learning mode
+ * using Web Crypto SHA-256 (`crypto.subtle.digest`).
+ */
+export async function computePdfLessonId(file: File, mode: LearningMode): Promise<string> {
+  const pdfBuf = await file.arrayBuffer();
+  const pdfBytes = new Uint8Array(pdfBuf);
+  const suffixBytes = new TextEncoder().encode(`|${mode}`);
+  const combined = new Uint8Array(pdfBytes.byteLength + suffixBytes.byteLength);
+  combined.set(pdfBytes, 0);
+  combined.set(suffixBytes, pdfBytes.byteLength);
+
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    try {
+      const digest = await crypto.subtle.digest("SHA-256", combined);
+      return bytesToHex(new Uint8Array(digest));
+    } catch {
+      // Fall through to deterministic fallback if subtle digest fails
+    }
+  }
+
+  return fallbackHashHex(combined, `${file.size}|${mode}`);
+}
+
+export async function getLibraryLesson(id: string): Promise<LibraryLessonRecord | null> {
+  const db = await openLessonDb();
+  if (!db) return null;
+
+  return new Promise<LibraryLessonRecord | null>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => {
+        const res = req.result as LibraryLessonRecord | undefined;
+        resolve(res?.lesson?.modules?.length ? res : null);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function saveLibraryLesson(record: LibraryLessonRecord): Promise<void> {
+  const db = await openLessonDb();
+  if (!db) return;
+
+  return new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function listLibraryLessons(): Promise<LibraryLessonRecord[]> {
+  const db = await openLessonDb();
+  if (!db) return [];
+
+  return new Promise<LibraryLessonRecord[]>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => {
+        const all = ((req.result as LibraryLessonRecord[] | undefined) ?? []).filter(
+          (r) => Boolean(r?.id && r?.lesson?.modules?.length),
+        );
+        all.sort((a, b) => (b.lastOpenedAt ?? b.createdAt ?? 0) - (a.lastOpenedAt ?? a.createdAt ?? 0));
+        resolve(all);
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+export async function deleteLibraryLesson(id: string): Promise<void> {
+  const db = await openLessonDb();
+  if (!db) return;
+
+  return new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function updateLibraryLesson(
+  id: string,
+  patch: Partial<Omit<LibraryLessonRecord, "id" | "createdAt">>,
+): Promise<void> {
+  const db = await openLessonDb();
+  if (!db) return;
+
+  return new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as LibraryLessonRecord | undefined;
+        if (!existing) return;
+        store.put({ ...existing, ...patch });
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function touchLibraryLessonOpened(id: string): Promise<void> {
+  await updateLibraryLesson(id, { lastOpenedAt: Date.now() });
+}

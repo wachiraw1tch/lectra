@@ -40,7 +40,7 @@ export function VisualRenderer({ spec }: { spec: VisualSpec }) {
   const Comp = entry.Component as ComponentType<{ spec: VisualSpec }>;
 
   return (
-    <section className="lectra-card relative w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-6 lg:p-7">
+    <section className="lectra-card lectra-print-avoid relative w-full overflow-hidden rounded-2xl border border-[var(--border-card)] p-6 lg:p-7">
       <div
         aria-hidden
         className="absolute inset-x-0 top-0 h-[3px]"

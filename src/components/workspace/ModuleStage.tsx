@@ -101,25 +101,53 @@ export function ModuleStage({
       {module.sideQuest && <SideQuestDrawer sideQuest={module.sideQuest} />}
 
       {/* Footer Navigation Bar */}
-      <footer className="lectra-card flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-card)] px-5 py-4">
+      <footer className="lectra-card flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-card)] px-5 py-4 print:hidden">
         <button
           type="button"
           onClick={onPrev}
           disabled={index === 0}
+          title="Previous module (←)"
           className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-control)] px-5 py-3 text-base font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-[var(--border-subtle)] disabled:hover:bg-[var(--bg-control)]"
         >
           <ArrowLeft size={17} />
           Previous
         </button>
 
-        <span className="hidden font-mono text-xs uppercase tracking-widest text-[var(--text-muted)] sm:inline">
-          Module {index + 1} of {total}
-          {isUpdating ? "+" : ""}
-        </span>
+        <div className="hidden flex-col items-center gap-1.5 sm:flex">
+          <span className="font-mono text-xs uppercase tracking-widest text-[var(--text-muted)]">
+            Module {index + 1} of {total}
+            {isUpdating ? "+" : ""}
+          </span>
+          <div
+            aria-label="Keyboard shortcuts"
+            className="hidden items-center gap-2 text-[11px] text-[var(--text-muted)] lg:flex"
+          >
+            <span className="inline-flex items-center gap-1">
+              <kbd className="lectra-kbd">←</kbd>
+              <kbd className="lectra-kbd">→</kbd>
+              <span>Module</span>
+            </span>
+            <span aria-hidden className="opacity-45">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="lectra-kbd">F</kbd>
+              <span>Focus</span>
+            </span>
+            <span aria-hidden className="opacity-45">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="lectra-kbd">Space</kbd>
+              <span>Play</span>
+            </span>
+          </div>
+        </div>
 
         <button
           type="button"
           onClick={onComplete}
+          title={last ? undefined : "Complete & next module (→)"}
           className="lectra-btn-primary inline-flex items-center gap-2 rounded-xl px-6 py-3 text-base font-semibold transition active:scale-[0.99]"
         >
           {last ? (

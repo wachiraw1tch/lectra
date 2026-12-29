@@ -15,7 +15,7 @@ export function SideQuestDrawer({
 
   return (
     <div
-      className="lectra-card relative w-full overflow-hidden rounded-2xl border transition"
+      className="lectra-card lectra-print-avoid relative w-full overflow-hidden rounded-2xl border transition"
       style={{ borderColor: open ? "var(--plum-border)" : "var(--border-card)" }}
     >
       <span

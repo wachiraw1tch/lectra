@@ -50,7 +50,7 @@ export function Sidebar({
 
   return (
     <aside
-      className="flex w-full shrink-0 flex-col border-b border-[var(--border-subtle)] transition-colors md:sticky md:top-14 md:h-[calc(100vh-3.5rem)] md:w-80 md:border-b-0 md:border-r"
+      className="flex w-full shrink-0 flex-col border-b border-[var(--border-subtle)] transition-colors print:hidden md:sticky md:top-14 md:h-[calc(100vh-3.5rem)] md:w-80 md:border-b-0 md:border-r"
       style={{ backgroundColor: "var(--bg-sidebar)" }}
     >
       {/* Top deck header + progress */}

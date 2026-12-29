@@ -141,7 +141,7 @@ export function QuizWorkspace({
       </div>
 
       {/* Footer navigation */}
-      <div className="flex items-center justify-between">
+      <div className="lectra-no-print flex items-center justify-between print:hidden">
         <button
           type="button"
           onClick={onBackToModules}
@@ -393,7 +393,7 @@ function Summary({
       )}
 
       {/* Action buttons */}
-      <div className="flex flex-wrap justify-center gap-3">
+      <div className="lectra-no-print flex flex-wrap justify-center gap-3 print:hidden">
         <button
           type="button"
           onClick={onRetake}

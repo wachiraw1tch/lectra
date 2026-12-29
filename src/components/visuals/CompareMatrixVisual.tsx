@@ -97,7 +97,7 @@ export function CompareMatrixVisual({ spec }: { spec: CompareMatrixVisualSpec })
       </div>
 
       {/* Interactive dimension tabs + Focus / Table view toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="lectra-no-print flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="flex flex-wrap gap-2">
           {spec.dimensions.map((d) => {
             const isSelected = view === "focus" && d.id === active.id;

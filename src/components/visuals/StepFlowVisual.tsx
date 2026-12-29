@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -227,8 +227,43 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
     setPlaying(true);
   };
 
+  // Visibility-aware Space shortcut: plays/pauses StepFlow only when visible in viewport.
+  const stageRef = useRef<HTMLDivElement>(null);
+  const togglePlayRef = useRef(togglePlay);
+  useEffect(() => {
+    togglePlayRef.current = togglePlay;
+  });
+
+  useEffect(() => {
+    const isInteractive = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el.isContentEditable) return true;
+      return Boolean(
+        el.closest("input, textarea, select, button, a, [role='button'], [contenteditable='true']"),
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+      if (isInteractive(e.target) || isInteractive(document.activeElement)) return;
+
+      const el = stageRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const visible = rect.height > 0 && rect.bottom > 64 && rect.top < window.innerHeight - 40;
+      if (!visible) return;
+
+      e.preventDefault();
+      togglePlayRef.current();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
-    <div className="space-y-5">
+    <div ref={stageRef} className="space-y-5">
       {/* Interactive Stage Canvas */}
       <div className="lectra-stage-grid relative w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] px-4 pb-7 pt-20">
         <div className="relative flex w-full items-start justify-evenly">
@@ -471,7 +506,10 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
                 >
                   {cleanMathText(node.label)}
                 </span>
-                <span className="study-node-sublabel text-center text-[var(--text-secondary)]">
+                <span
+                  className="study-node-sublabel text-center font-medium"
+                  style={{ color: "var(--step-sublabel)" }}
+                >
                   {cleanMathText(node.role)}
                 </span>
               </button>
@@ -631,7 +669,7 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
       </AnimatePresence>
 
       {/* Tactile Playback Controls Bar */}
-      <div className="lectra-inset flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] px-4 py-3">
+      <div className="lectra-inset lectra-no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] px-4 py-3 print:hidden">
         <div className="flex flex-wrap items-center gap-1.5">
           {frames.map((f, i) => (
             <button
@@ -670,6 +708,7 @@ export function StepFlowVisual({ spec }: { spec: StepFlowVisualSpec }) {
           <button
             type="button"
             onClick={togglePlay}
+            title={playing ? "Pause (Space)" : isFinalFrame ? "Replay (Space)" : "Play (Space)"}
             className="lectra-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition active:scale-[0.98]"
           >
             {playing ? (

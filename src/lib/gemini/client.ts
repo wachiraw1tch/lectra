@@ -40,36 +40,49 @@ export interface GenerateLessonResult {
 }
 
 const DEFAULT_MODEL_CHAIN = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-helium",
 ];
-const MAX_ATTEMPTS_PER_MODEL = 2; // Max 2 attempts total on 503/timeout (1 initial + 1 retry)
-const ATTEMPT_TIMEOUT_MS = 45_000;
-const QUOTA_COOLDOWN_MS = 5 * 60 * 1000; // Skip 429-exhausted models for 5 minutes across batches
 
-// Persist cooldown map across Next.js dev route reloads inside the same server process.
-const globalCooldownStore = globalThis as typeof globalThis & {
-  __lectraModelCooldownUntil?: Map<string, number>;
+// Streaming watchdogs: detect hung/0-byte models in 16s instead of waiting 60s blind.
+const TTFT_TIMEOUT_MS = 16_000;
+const CHUNK_STALL_TIMEOUT_MS = 14_000;
+const EXAM_FOCUS_TOTAL_TIMEOUT_MS = 35_000;
+const DEEP_MASTERY_TOTAL_TIMEOUT_MS = 50_000;
+const MAX_STREAM_CHARS = 36_000;
+
+const QUOTA_COOLDOWN_MS = 5 * 60 * 1000; // 429 quota / 404: skip for 5 minutes
+const SPIKE_503_COOLDOWN_MS = 8_000; // Brief 503 spike: 8s soft cooldown so fast primaries recover quickly
+const STALL_TIMEOUT_COOLDOWN_MS = 90_000; // Hung 0-byte timeout: skip for 90s across remaining batches
+
+type CooldownReason = "quota" | "503" | "stall";
+
+// Persist cooldown & learned thinking-level overrides across Next.js dev route reloads.
+const globalGeminiStore = globalThis as typeof globalThis & {
+  __lectraModelCooldownUntil?: Map<string, { until: number; reason: CooldownReason }>;
+  __lectraThinkingOverrides?: Map<string, ThinkingConfig | null>;
 };
-const modelCooldownUntil = (globalCooldownStore.__lectraModelCooldownUntil ??= new Map<
-  string,
-  number
->());
+const modelCooldownUntil = (globalGeminiStore.__lectraModelCooldownUntil ??= new Map());
+const thinkingOverrides = (globalGeminiStore.__lectraThinkingOverrides ??= new Map());
 
-function markQuotaCooldown(model: string): void {
-  modelCooldownUntil.set(model, Date.now() + QUOTA_COOLDOWN_MS);
+function markCooldown(model: string, ms: number, reason: CooldownReason): void {
+  const nextUntil = Date.now() + ms;
+  const existing = modelCooldownUntil.get(model);
+  if (!existing || nextUntil > existing.until) {
+    modelCooldownUntil.set(model, { until: nextUntil, reason });
+  }
 }
 
-function getCooldownRemainingSec(model: string): number {
-  const until = modelCooldownUntil.get(model);
-  if (!until) return 0;
-  const remainingMs = until - Date.now();
+function getCooldownRemaining(model: string): { remainingSec: number; reason: CooldownReason } | null {
+  const entry = modelCooldownUntil.get(model);
+  if (!entry) return null;
+  const remainingMs = entry.until - Date.now();
   if (remainingMs <= 0) {
     modelCooldownUntil.delete(model);
-    return 0;
+    return null;
   }
-  return Math.ceil(remainingMs / 1000);
+  return { remainingSec: Math.ceil(remainingMs / 1000), reason: entry.reason };
 }
 
 function formatElapsed(startMs: number): string {
@@ -91,21 +104,20 @@ function buildConfiguredModelChain(): string[] {
 }
 
 /**
- * Filters out models currently in 429 quota cooldown so subsequent batches jump straight
- * to healthy models. If every model is cooling down, falls back to the model whose
- * cooldown expires soonest so the caller still gets one clean probe.
+ * Filters out models currently in cooldown so subsequent batches jump straight to
+ * healthy fast models. If every model is cooling down, orders them by soonest expiry.
  */
 function selectActiveModelChain(configuredChain: string[]): {
   activeChain: string[];
-  skipped: { model: string; remainingSec: number }[];
+  skipped: { model: string; remainingSec: number; reason: CooldownReason }[];
 } {
   const available: string[] = [];
-  const skipped: { model: string; remainingSec: number }[] = [];
+  const skipped: { model: string; remainingSec: number; reason: CooldownReason }[] = [];
 
   for (const model of configuredChain) {
-    const remainingSec = getCooldownRemainingSec(model);
-    if (remainingSec > 0) {
-      skipped.push({ model, remainingSec });
+    const cd = getCooldownRemaining(model);
+    if (cd) {
+      skipped.push({ model, remainingSec: cd.remainingSec, reason: cd.reason });
     } else {
       available.push(model);
     }
@@ -115,49 +127,79 @@ function selectActiveModelChain(configuredChain: string[]): {
     return { activeChain: available, skipped };
   }
 
-  // Every configured model is cooling down — probe the one closest to recovery.
   const sortedByExpiry = [...skipped].sort((a, b) => a.remainingSec - b.remainingSec);
   return {
-    activeChain: [sortedByExpiry[0].model],
-    skipped: sortedByExpiry.slice(1),
+    activeChain: sortedByExpiry.map((s) => s.model),
+    skipped: [],
   };
 }
 
 /**
- * Allocate 20480 output tokens on Gemini 2.5/3 models so rich `deep_mastery` JSON
- * (detailedExplanation, workedExample, commonPitfalls) has generous headroom without
- * hitting MAX_TOKENS; omit on older models so we never exceed their cap.
+ * Generous yet bounded output caps prevent runaway degeneration loops from burning
+ * 60+ seconds while giving Thai `deep_mastery` batches >2x token headroom.
  */
-function getMaxOutputTokens(model: string): number | undefined {
+function getMaxOutputTokens(model: string, mode: LearningMode): number | undefined {
   const normalized = model.toLowerCase();
-  if (normalized.includes("2.5") || normalized.includes("3.") || normalized.includes("3-")) {
-    return 20480;
+  if (
+    normalized.includes("2.5") ||
+    normalized.includes("3.") ||
+    normalized.includes("3-") ||
+    normalized.includes("4-") ||
+    normalized.includes("helium") ||
+    normalized.includes("omni")
+  ) {
+    return mode === "deep_mastery" ? 12288 : 6144;
   }
   return undefined;
 }
 
 /**
- * Use the lowest supported thinking level for both modes so slide explanation & JSON
- * formatting return quickly:
- * - Gemini 3 Flash/Lite: `ThinkingLevel.MINIMAL`
- * - Gemini 3 Pro: `ThinkingLevel.LOW`
- * - Gemini 2.5 Flash/Lite: `thinkingBudget: 0` (disabled)
- * - Gemini 2.5 Pro (minimum allowed budget is 128): `thinkingBudget: 128`
- * - Older non-thinking models: omitted (setting thinkingConfig causes HTTP 400).
+ * Use the lowest supported thinking level for every modern Gemini family so slide
+ * explanation & JSON formatting return in ~5–15s instead of hanging in deep reasoning.
  */
 function getMinimalThinkingConfig(model: string): ThinkingConfig | undefined {
-  const normalized = model.toLowerCase();
-  if (normalized.includes("gemini-3")) {
-    return {
-      thinkingLevel: normalized.includes("flash") ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
-    };
+  if (thinkingOverrides.has(model)) {
+    return thinkingOverrides.get(model) ?? undefined;
   }
+
+  const normalized = model.toLowerCase();
+
   if (normalized.includes("gemini-2.5")) {
     return {
       thinkingBudget: normalized.includes("pro") ? 128 : 0,
     };
   }
+
+  if (
+    normalized.includes("gemini-3.7") ||
+    normalized.includes("gemini-3.8") ||
+    normalized.includes("gemini-3.9") ||
+    normalized.includes("pro")
+  ) {
+    return { thinkingLevel: ThinkingLevel.LOW };
+  }
+
+  if (
+    normalized.includes("gemini-3") ||
+    normalized.includes("helium") ||
+    normalized.includes("gemini-4") ||
+    normalized.includes("omni")
+  ) {
+    return { thinkingLevel: ThinkingLevel.MINIMAL };
+  }
+
   return undefined;
+}
+
+/** Detects runaway token repetition loops in streamed JSON before they burn the full timeout. */
+function hasRunawayRepetition(text: string): boolean {
+  if (text.length > MAX_STREAM_CHARS) return true;
+  if (text.length < 480) return false;
+  const tail = text.slice(-480);
+  // Check repeated punctuation/dash runs (e.g. "--- --- ---") or repeated 12-40 char phrases.
+  if (/(?:[-–—]{3,}\s*){8,}/.test(tail)) return true;
+  if (/(.{12,48}?)\1{5,}/.test(tail)) return true;
+  return false;
 }
 
 function getStatusCode(err: unknown): number {
@@ -175,11 +217,18 @@ function isClientCancelled(signal?: AbortSignal): boolean {
   return Boolean(signal?.aborted);
 }
 
-function isAttemptTimeout(err: unknown, timeoutSignal: AbortSignal): boolean {
-  if (timeoutSignal.aborted) return true;
-  if (err instanceof DOMException && err.name === "TimeoutError") return true;
-  if (err instanceof Error && err.name === "TimeoutError") return true;
-  return false;
+function isThinkingConfigError(err: unknown): boolean {
+  const status = getStatusCode(err);
+  if (status !== 400) return false;
+  const text = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    text.includes("thinking level") ||
+    text.includes("thinkinglevel") ||
+    text.includes("thinking_config") ||
+    text.includes("thinkingconfig") ||
+    text.includes("thinking budget") ||
+    text.includes("thinkingbudget")
+  );
 }
 
 function isFatalAuthOrPayloadError(err: unknown): boolean {
@@ -210,11 +259,11 @@ function isModelNotFoundError(err: unknown): boolean {
     status === 404 ||
     text.includes("not_found") ||
     text.includes("is not found") ||
+    text.includes("is no longer available") ||
     text.includes("is not supported for generatecontent")
   );
 }
 
-/** 429 / Quota exhaustion: never retry the same model — immediately cool down & fail over. */
 function isQuotaError(err: unknown): boolean {
   const status = getStatusCode(err);
   const text = (err instanceof Error ? err.message : String(err)).toLowerCase();
@@ -226,7 +275,6 @@ function isQuotaError(err: unknown): boolean {
   );
 }
 
-/** Transient 5xx/network hiccups eligible for 1 quick retry (max 2 total attempts per model). */
 function isTransientServerError(err: unknown): boolean {
   const status = getStatusCode(err);
   const text = (err instanceof Error ? err.message : String(err)).toLowerCase();
@@ -242,14 +290,8 @@ function isTransientServerError(err: unknown): boolean {
     text.includes("eai_again") ||
     text.includes("fetch failed") ||
     text.includes("network") ||
-    text.includes("timeout") ||
-    text.includes("timed out") ||
     text.includes("socket hang up")
   );
-}
-
-function retryDelayMs(): number {
-  return 1500 + Math.floor(Math.random() * 500);
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -274,8 +316,9 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
   const raw = err instanceof Error ? err.message : String(err);
   const status = getStatusCode(err);
   const text = raw.toLowerCase();
+  const uniqueAttempted = Array.from(new Set(attemptedModels));
   const chainNote =
-    attemptedModels.length > 1 ? ` Tried models: ${attemptedModels.join(" → ")}.` : "";
+    uniqueAttempted.length > 1 ? ` Tried models: ${uniqueAttempted.join(" → ")}.` : "";
 
   if (
     status === 401 ||
@@ -296,10 +339,15 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
       "All configured Gemini models hit rate limits or quota.",
       "RATE_LIMITED",
       429,
-      `Wait a minute and retry, or add backup models to GEMINI_FALLBACK_MODELS.${chainNote}`,
+      `Wait a minute and retry, or add backup models (e.g. gemini-3.1-flash-lite, gemini-3.5-flash-lite) to GEMINI_FALLBACK_MODELS.${chainNote}`,
     );
   }
-  if (status === 503 || text.includes("unavailable") || text.includes("overloaded")) {
+  if (
+    status === 503 ||
+    text.includes("unavailable") ||
+    text.includes("overloaded") ||
+    text.includes("high demand")
+  ) {
     return new GeminiApiError(
       "Gemini servers are temporarily overloaded across all configured models.",
       "SERVICE_UNAVAILABLE",
@@ -317,7 +365,7 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
       "Gemini timed out across all configured models.",
       "GATEWAY_TIMEOUT",
       504,
-      `Try again or add a faster fallback model (e.g. gemini-2.5-flash) to GEMINI_FALLBACK_MODELS.${chainNote}`,
+      `Try again or put fast models (gemini-3.1-flash-lite, gemini-3.5-flash-lite) first in .env.local.${chainNote}`,
     );
   }
   if (isModelNotFoundError(err)) {
@@ -325,7 +373,7 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
       "None of the configured Gemini models were found.",
       "MODEL_NOT_FOUND",
       404,
-      `Check GEMINI_MODEL and GEMINI_FALLBACK_MODELS in .env.local.${chainNote}`,
+      `Check GEMINI_MODEL and GEMINI_FALLBACK_MODELS in .env.local (recommended: gemini-3.1-flash-lite).${chainNote}`,
     );
   }
   if (
@@ -355,6 +403,120 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
   );
 }
 
+interface StreamAttemptResult {
+  text: string;
+  finishReason?: string;
+  ttftMs: number | null;
+}
+
+/**
+ * Streams a Gemini response with 3 fast watchdogs so hung models fail in ~14s instead
+ * of blocking for 60+ seconds:
+ * 1. First-token (TTFT) watchdog: aborts if 0 bytes arrive within 14s.
+ * 2. Inter-chunk stall watchdog: aborts if stream goes silent for 14s mid-response.
+ * 3. Hard total timeout + runaway repetition detector.
+ */
+async function streamGenerateJson(
+  ai: GoogleGenAI,
+  model: string,
+  parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[],
+  systemInstruction: string,
+  responseSchema: object,
+  maxOutputTokens: number | undefined,
+  thinkingConfig: ThinkingConfig | undefined,
+  totalTimeoutMs: number,
+  clientSignal?: AbortSignal,
+): Promise<StreamAttemptResult> {
+  const attemptStart = Date.now();
+  const localController = new AbortController();
+  let watchdogReason: string | null = null;
+  let ttftMs: number | null = null;
+
+  const abortWithReason = (reason: string) => {
+    if (!watchdogReason) watchdogReason = reason;
+    localController.abort(new DOMException(reason, "TimeoutError"));
+  };
+
+  let stallTimer = setTimeout(
+    () => abortWithReason(`No first token within ${TTFT_TIMEOUT_MS / 1000}s (TTFT timeout)`),
+    TTFT_TIMEOUT_MS,
+  );
+  const totalTimer = setTimeout(
+    () => abortWithReason(`Exceeded total ${totalTimeoutMs / 1000}s timeout`),
+    totalTimeoutMs,
+  );
+
+  const onClientAbort = () => {
+    localController.abort(new DOMException("Aborted", "AbortError"));
+  };
+  clientSignal?.addEventListener("abort", onClientAbort, { once: true });
+
+  const clearAllTimers = () => {
+    clearTimeout(stallTimer);
+    clearTimeout(totalTimer);
+    clientSignal?.removeEventListener("abort", onClientAbort);
+  };
+
+  try {
+    const stream = await ai.models.generateContentStream({
+      model,
+      contents: [{ role: "user", parts }],
+      config: {
+        systemInstruction,
+        responseMimeType: "application/json",
+        responseSchema,
+        temperature: 0.35,
+        ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+        ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),
+        abortSignal: localController.signal,
+      },
+    });
+
+    let fullText = "";
+    let finishReason: string | undefined;
+    let lastRepetitionCheckLen = 0;
+
+    for await (const chunk of stream) {
+      if (ttftMs === null) {
+        ttftMs = Date.now() - attemptStart;
+      }
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(
+        () => abortWithReason(`Stream stalled for ${CHUNK_STALL_TIMEOUT_MS / 1000}s mid-response`),
+        CHUNK_STALL_TIMEOUT_MS,
+      );
+
+      const piece = chunk.text ?? "";
+      if (piece) {
+        fullText += piece;
+        if (fullText.length - lastRepetitionCheckLen >= 600) {
+          lastRepetitionCheckLen = fullText.length;
+          if (hasRunawayRepetition(fullText)) {
+            abortWithReason("Detected runaway repetition loop in streamed JSON");
+            throw new SyntaxError(
+              `Model "${model}" entered a runaway repetition loop (${fullText.length} chars).`,
+            );
+          }
+        }
+      }
+      const chunkFinish = chunk.candidates?.[0]?.finishReason;
+      if (chunkFinish) finishReason = chunkFinish;
+    }
+
+    clearAllTimers();
+    return { text: fullText, finishReason, ttftMs };
+  } catch (err) {
+    clearAllTimers();
+    if (watchdogReason && !isClientCancelled(clientSignal)) {
+      throw new DOMException(
+        `Model "${model}" timed out: ${watchdogReason}`,
+        "TimeoutError",
+      );
+    }
+    throw err;
+  }
+}
+
 export async function generateLessonFromSlides(
   slides: SlideInput[],
   mode: LearningMode,
@@ -373,7 +535,9 @@ export async function generateLessonFromSlides(
 
   const { previousContext, batchInfo, signal } = options;
   const configuredChain = buildConfiguredModelChain();
-  const { activeChain: modelChain, skipped } = selectActiveModelChain(configuredChain);
+  const { activeChain: initialChain, skipped } = selectActiveModelChain(configuredChain);
+  const totalTimeoutMs =
+    mode === "deep_mastery" ? DEEP_MASTERY_TOTAL_TIMEOUT_MS : EXAM_FOCUS_TOTAL_TIMEOUT_MS;
   const pageList = slides.map((x) => x.page);
   const batchTag = batchInfo
     ? `batch ${batchInfo.batchIndex}/${batchInfo.totalBatches} (pages ${batchInfo.pageStart}-${batchInfo.pageEnd})`
@@ -382,10 +546,10 @@ export async function generateLessonFromSlides(
 
   const skippedNote =
     skipped.length > 0
-      ? ` | skipped (429 cooldown): [${skipped.map((s) => `${s.model} (${s.remainingSec}s)`).join(", ")}]`
+      ? ` | skipped (cooldown): [${skipped.map((s) => `${s.model} (${s.reason} ${s.remainingSec}s)`).join(", ")}]`
       : "";
   console.info(
-    `[Lectra AI] Generating ${batchTag} (${slides.length} slides, ${slidesWithText} with text, mode=${mode}) | chain: [${modelChain.join(" -> ")}]${skippedNote}`,
+    `[Lectra AI] Generating ${batchTag} (${slides.length} slides, ${slidesWithText} with text, mode=${mode}) | chain: [${initialChain.join(" -> ")}]${skippedNote}`,
   );
 
   const ai = new GoogleGenAI({ apiKey });
@@ -405,51 +569,48 @@ export async function generateLessonFromSlides(
   const responseSchema = getGeminiResponseSchema(mode);
 
   const attemptedModels: string[] = [];
+  const retryableModels: string[] = []; // Fast models that failed with transient 503 (eligible for 1 quick Round 2 retry)
   let lastError: unknown;
 
-  for (let mIdx = 0; mIdx < modelChain.length; mIdx++) {
-    const model = modelChain[mIdx];
-    const hasNextModel = mIdx < modelChain.length - 1;
+  const tryModelOnce = async (
+    model: string,
+    roundLabel: string,
+  ): Promise<GenerateLessonResult | null> => {
+    if (isClientCancelled(signal)) {
+      console.info(`[Lectra AI] Aborted by client before trying "${model}" (${batchTag}).`);
+      throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
+    }
+
     attemptedModels.push(model);
+    const maxOutputTokens = getMaxOutputTokens(model, mode);
+    let thinkingConfig = getMinimalThinkingConfig(model);
+    let downgradedThinking = false;
 
-    const maxOutputTokens = getMaxOutputTokens(model);
-    const thinkingConfig = getMinimalThinkingConfig(model);
-
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_MODEL; attempt++) {
-      if (isClientCancelled(signal)) {
-        console.info(`[Lectra AI] Aborted by client before trying "${model}" (${batchTag}).`);
-        throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
-      }
-
+    while (true) {
       const attemptStart = Date.now();
-      const timeoutSignal = AbortSignal.timeout(ATTEMPT_TIMEOUT_MS);
-      const attemptSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
-
       try {
         console.info(
-          `[Lectra AI] Attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL} with ${model} (${batchTag}, timeout=${ATTEMPT_TIMEOUT_MS / 1000}s)`,
+          `[Lectra AI] ${roundLabel} with ${model} (${batchTag}, thinking=${
+            thinkingConfig?.thinkingLevel ?? thinkingConfig?.thinkingBudget ?? "default"
+          }, ttft=${TTFT_TIMEOUT_MS / 1000}s, total=${totalTimeoutMs / 1000}s)`,
         );
 
-        const response = await ai.models.generateContent({
+        const { text, finishReason, ttftMs } = await streamGenerateJson(
+          ai,
           model,
-          contents: [{ role: "user", parts }],
-          config: {
-            systemInstruction,
-            responseMimeType: "application/json",
-            responseSchema,
-            temperature: 0.35,
-            ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
-            ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),
-            abortSignal: attemptSignal,
-          },
-        });
+          parts,
+          systemInstruction,
+          responseSchema,
+          maxOutputTokens,
+          thinkingConfig,
+          totalTimeoutMs,
+          signal,
+        );
 
-        const finishReason = response.candidates?.[0]?.finishReason;
         if (finishReason === "MAX_TOKENS") {
           throw new SyntaxError(`Model "${model}" output was truncated (finishReason=MAX_TOKENS).`);
         }
 
-        const text = response.text;
         if (!text) {
           throw new GeminiApiError(
             `Model "${model}" returned an empty response.`,
@@ -460,10 +621,10 @@ export async function generateLessonFromSlides(
         }
 
         const lesson = normalizeGeminiLesson(JSON.parse(text), mode);
-        // Clear any stale cooldown if a probe succeeded.
         modelCooldownUntil.delete(model);
+        const ttftLabel = ttftMs !== null ? `ttft=${(ttftMs / 1000).toFixed(1)}s, ` : "";
         console.info(
-          `[Lectra AI] Completed in ${formatElapsed(attemptStart)} with ${model} (${batchTag} | modules=${lesson.modules.length} quizzes=${lesson.quizzes.length})`,
+          `[Lectra AI] Completed in ${formatElapsed(attemptStart)} (${ttftLabel}chars=${text.length}) with ${model} (${batchTag} | modules=${lesson.modules.length} quizzes=${lesson.quizzes.length})`,
         );
         return { lesson, usedModel: model };
       } catch (err) {
@@ -477,6 +638,23 @@ export async function generateLessonFromSlides(
           throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
         }
 
+        // Auto-recover if a model rejects ThinkingLevel.MINIMAL -> retry immediately with LOW (or omit).
+        if (!downgradedThinking && isThinkingConfigError(err)) {
+          downgradedThinking = true;
+          const nextThinking: ThinkingConfig | undefined =
+            thinkingConfig?.thinkingLevel === ThinkingLevel.MINIMAL
+              ? { thinkingLevel: ThinkingLevel.LOW }
+              : undefined;
+          thinkingOverrides.set(model, nextThinking ?? null);
+          thinkingConfig = nextThinking;
+          console.warn(
+            `[Lectra AI] ${model} rejected thinkingConfig after ${elapsed}; caching override (${
+              nextThinking?.thinkingLevel ?? "default"
+            }) and retrying immediately.`,
+          );
+          continue;
+        }
+
         if (isFatalAuthOrPayloadError(err)) {
           console.error(
             `[Lectra AI] Fatal error after ${elapsed} with ${model}: ${err instanceof Error ? err.message : String(err)}`,
@@ -484,81 +662,75 @@ export async function generateLessonFromSlides(
           throw mapError(err, attemptedModels);
         }
 
-        // Fast-fail on 429 quota exhaustion: mark 5m cooldown and immediately try next model.
         if (isQuotaError(err)) {
-          markQuotaCooldown(model);
+          markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
           console.warn(
-            `[Lectra AI] HTTP 429 / quota exceeded on ${model} after ${elapsed} (${batchTag}). Cooling down for ${QUOTA_COOLDOWN_MS / 60000}m.${
-              hasNextModel ? " Falling back immediately to next model..." : " No fallback models left."
-            }`,
+            `[Lectra AI] HTTP 429 / quota exceeded on ${model} after ${elapsed} (${batchTag}). Cooling down for ${QUOTA_COOLDOWN_MS / 60000}m.`,
           );
-          break;
+          return null;
         }
 
         if (isModelNotFoundError(err)) {
-          console.warn(
-            `[Lectra AI] Model ${model} returned 404 after ${elapsed}.${
-              hasNextModel ? " Falling back immediately to next model." : " No fallback models left."
-            }`,
-          );
-          break;
+          markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+          console.warn(`[Lectra AI] Model ${model} returned 404 after ${elapsed}.`);
+          return null;
         }
 
-        if (isAttemptTimeout(err, timeoutSignal)) {
-          lastError = new DOMException(
-            `Model "${model}" timed out after ${elapsed}.`,
-            "TimeoutError",
+        if (err instanceof DOMException && err.name === "TimeoutError") {
+          markCooldown(model, STALL_TIMEOUT_COOLDOWN_MS, "stall");
+          console.warn(
+            `[Lectra AI] ${err.message} after ${elapsed} (${batchTag}). Cooling down for ${STALL_TIMEOUT_COOLDOWN_MS / 1000}s and failing over...`,
           );
-          if (hasNextModel) {
-            console.warn(
-              `[Lectra AI] Timed out after ${elapsed} with ${model} (${batchTag}). Failing over to next model...`,
-            );
-            break;
-          }
-          if (attempt < MAX_ATTEMPTS_PER_MODEL) {
-            const delay = retryDelayMs();
-            console.warn(
-              `[Lectra AI] Timed out after ${elapsed} with last model ${model} (attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL}). Retrying in ${delay}ms...`,
-            );
-            try {
-              await sleep(delay, signal);
-            } catch {
-              throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
-            }
-            continue;
-          }
-          break;
+          return null;
         }
 
-        // 503 / 500 / network error: retry at most once (max 2 total attempts per model).
-        const transient = isTransientServerError(err);
-        if (transient && attempt < MAX_ATTEMPTS_PER_MODEL) {
-          const delay = retryDelayMs();
+        if (isTransientServerError(err)) {
+          markCooldown(model, SPIKE_503_COOLDOWN_MS, "503");
+          if (!retryableModels.includes(model)) retryableModels.push(model);
           console.warn(
-            `[Lectra AI] Transient error after ${elapsed} with ${model} (attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL}): ${
-              err instanceof Error ? err.message.slice(0, 160) : String(err)
-            }. Retrying in ${delay}ms...`,
+            `[Lectra AI] Transient 5xx/network error after ${elapsed} with ${model} (${batchTag}): ${
+              err instanceof Error ? err.message.slice(0, 150) : String(err)
+            }. Failing over immediately...`,
           );
-          try {
-            await sleep(delay, signal);
-          } catch {
-            throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
-          }
-          continue;
+          return null;
         }
 
         console.warn(
-          `[Lectra AI] Failed after ${elapsed} with ${model} (attempt ${attempt}/${MAX_ATTEMPTS_PER_MODEL}): ${
+          `[Lectra AI] Failed after ${elapsed} with ${model} (${batchTag}): ${
             err instanceof Error ? err.message.slice(0, 200) : String(err)
-          }.${hasNextModel ? " Falling back to next model..." : " Exhausted model chain."}`,
+          }. Failing over...`,
         );
-        break;
+        return null;
       }
+    }
+  };
+
+  // Round 1: Walk active healthy models once each (fast models answer in ~5–12s; hung models abort in 14s).
+  for (const model of initialChain) {
+    const result = await tryModelOnce(model, "Round 1");
+    if (result) return result;
+  }
+
+  // Round 2: If fast models only failed from a brief 503 spike, wait 2s and give up to 2 of them one clean retry.
+  const round2Targets = retryableModels.slice(0, 2);
+  if (round2Targets.length > 0 && !isClientCancelled(signal)) {
+    const backoffMs = 2000 + Math.floor(Math.random() * 800);
+    console.info(
+      `[Lectra AI] Retrying ${round2Targets.join(" -> ")} after ${backoffMs}ms 503 recovery backoff (${batchTag})...`,
+    );
+    try {
+      await sleep(backoffMs, signal);
+    } catch {
+      throw new GeminiApiError("Generation was cancelled.", "CANCELLED", 499);
+    }
+    for (const model of round2Targets) {
+      const result = await tryModelOnce(model, "Round 2");
+      if (result) return result;
     }
   }
 
   console.warn(
-    `[Lectra AI] All active models failed for ${batchTag}: [${attemptedModels.join(" -> ")}]`,
+    `[Lectra AI] All active models failed for ${batchTag}: [${Array.from(new Set(attemptedModels)).join(" -> ")}]`,
   );
   throw mapError(lastError, attemptedModels);
 }

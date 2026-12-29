@@ -4,14 +4,19 @@ import { useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertTriangle,
+  BookMarked,
   BookOpenCheck,
   Check,
+  Clock,
   FileText,
   FlaskConical,
+  HardDrive,
   Languages,
   Layers,
   ListChecks,
+  Presentation,
   Sparkles,
+  Trash2,
   UploadCloud,
   WandSparkles,
 } from "lucide-react";
@@ -22,6 +27,12 @@ import {
   FIRST_BATCH_SIZE,
   getBatchSizeForMode,
 } from "@/lib/lesson/mergeBatches";
+import {
+  computePdfLessonId,
+  getLibraryLesson,
+  type LibraryLessonRecord,
+} from "@/lib/storage/lessonDb";
+import { cleanMathText } from "@/components/ui/RichText";
 
 const MAX_PAGES = 80;
 
@@ -29,18 +40,46 @@ export interface GenerateRequest {
   file: File;
   startPage: number;
   endPage: number;
+  pageCount?: number;
   mode: LearningMode;
   languagePref: LanguagePreference;
 }
 
+function formatLastOpened(ts: number): string {
+  const diffMs = Math.max(0, Date.now() - ts);
+  const diffMin = Math.floor(diffMs / 60_000);
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return "Yesterday";
+  if (diffDay < 7) return `${diffDay}d ago`;
+  try {
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(
+      new Date(ts),
+    );
+  } catch {
+    return new Date(ts).toLocaleDateString();
+  }
+}
+
 export function UploadStudio({
   error,
+  libraryItems,
   onGenerate,
   onDemo,
+  onOpenLibraryItem,
+  onDeleteLibraryItem,
+  onCacheHit,
 }: {
   error: ApiErrorBody | null;
+  libraryItems: LibraryLessonRecord[];
   onGenerate: (req: GenerateRequest) => void;
   onDemo: () => void;
+  onOpenLibraryItem: (record: LibraryLessonRecord) => void;
+  onDeleteLibraryItem: (id: string) => void;
+  onCacheHit: (record: LibraryLessonRecord, sourceReq: GenerateRequest) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -51,6 +90,7 @@ export function UploadStudio({
   const [lang, setLang] = useState<LanguagePreference>("th_en");
   const [localError, setLocalError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const handleFile = async (f: File | undefined) => {
     if (!f) return;
@@ -60,7 +100,22 @@ export function UploadStudio({
       return;
     }
     try {
-      const n = await getPdfPageCount(f);
+      const [n, fingerprint] = await Promise.all([
+        getPdfPageCount(f),
+        computePdfLessonId(f, mode),
+      ]);
+      const cached = await getLibraryLesson(fingerprint);
+      if (cached) {
+        onCacheHit(cached, {
+          file: f,
+          startPage: 1,
+          endPage: Math.min(n, MAX_PAGES),
+          pageCount: n,
+          mode,
+          languagePref: lang,
+        });
+        return;
+      }
       setFile(f);
       setPageCount(n);
       setStart(1);
@@ -83,7 +138,11 @@ export function UploadStudio({
 
   const count = end - start + 1;
   const activeBatchSize = getBatchSizeForMode(mode);
-  const batchCount = file ? createPageBatches(start, end, activeBatchSize).length : 0;
+  const previewBatches = file ? createPageBatches(start, end, activeBatchSize) : [];
+  const batchCount = previewBatches.length;
+  const firstBatchCount = previewBatches[0]
+    ? previewBatches[0].pageEnd - previewBatches[0].pageStart + 1
+    : FIRST_BATCH_SIZE;
   const shownError = localError ? { error: localError, code: "LOCAL" } : error;
 
   return (
@@ -163,7 +222,7 @@ export function UploadStudio({
             onDrop={(e) => {
               e.preventDefault();
               setDragging(false);
-              handleFile(e.dataTransfer.files[0]);
+              void handleFile(e.dataTransfer.files[0]);
             }}
             className="lectra-stage-grid group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-[1.5px] border-dashed px-6 py-10 text-center outline-none transition duration-200 hover:border-[var(--accent)]"
             style={{
@@ -230,7 +289,7 @@ export function UploadStudio({
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-                  Pages render locally in your browser · Supports diagrams, formulas &amp; tables
+                  Pages render locally in your browser · Previously generated PDFs open instantly
                 </p>
               </>
             )}
@@ -239,7 +298,10 @@ export function UploadStudio({
               type="file"
               accept="application/pdf,.pdf"
               className="hidden"
-              onChange={(e) => handleFile(e.target.files?.[0])}
+              onChange={(e) => {
+                void handleFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
             />
           </div>
 
@@ -264,8 +326,8 @@ export function UploadStudio({
                 selected (max {MAX_PAGES})
                 {batchCount > 1 && (
                   <div className="mt-0.5 text-[var(--text-muted)]">
-                    Fast start: first {FIRST_BATCH_SIZE} slides, then {batchCount - 1} background
-                    batch{batchCount - 1 > 1 ? "es" : ""} of up to {activeBatchSize}
+                    Fast start: first {firstBatchCount} slides, then {batchCount - 1} background
+                    batch{batchCount - 1 > 1 ? "es" : ""} (~{activeBatchSize} slides each)
                   </div>
                 )}
               </div>
@@ -347,7 +409,11 @@ export function UploadStudio({
               backgroundColor: "var(--danger-soft)",
             }}
           >
-            <AlertTriangle size={18} className="mt-0.5 shrink-0" style={{ color: "var(--danger)" }} />
+            <AlertTriangle
+              size={18}
+              className="mt-0.5 shrink-0"
+              style={{ color: "var(--danger)" }}
+            />
             <div>
               <div className="font-semibold" style={{ color: "var(--danger-ink)" }}>
                 {shownError.error}
@@ -378,7 +444,14 @@ export function UploadStudio({
             disabled={!file}
             onClick={() =>
               file &&
-              onGenerate({ file, startPage: start, endPage: end, mode, languagePref: lang })
+              onGenerate({
+                file,
+                startPage: start,
+                endPage: end,
+                pageCount,
+                mode,
+                languagePref: lang,
+              })
             }
             className="lectra-btn-primary flex flex-1 items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-semibold outline-none transition hover:-translate-y-px active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:translate-y-0"
           >
@@ -401,6 +474,231 @@ export function UploadStudio({
           </button>
         </div>
       </motion.div>
+
+      {/* My Library Shelf */}
+      {libraryItems.length > 0 && (
+        <motion.section
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, delay: 0.1, ease: "easeOut" }}
+          aria-labelledby="my-library-heading"
+          className="mt-10 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-xl border"
+                style={{
+                  borderColor: "var(--accent-border)",
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent)",
+                }}
+              >
+                <BookMarked size={15} />
+              </span>
+              <div>
+                <h2
+                  id="my-library-heading"
+                  className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
+                >
+                  My Library{" "}
+                  <span className="font-normal text-[var(--text-muted)]">· บทเรียนล่าสุด</span>
+                </h2>
+              </div>
+              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-secondary)]">
+                {libraryItems.length} saved
+              </span>
+            </div>
+
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              <HardDrive size={12} />
+              Stored locally in browser
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {libraryItems.map((item) => {
+              const totalModules = Math.max(item.lesson.modules.length, 1);
+              const completedCount = (item.completedModuleIds ?? []).filter((id) =>
+                item.lesson.modules.some((m) => m.id === id),
+              ).length;
+              const pct = Math.round((completedCount / totalModules) * 100);
+              const isConfirming = confirmDeleteId === item.id;
+              const partialCount = item.failedBatchMeta?.failedBatchIndices?.length ?? 0;
+
+              return (
+                <div
+                  key={item.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (isConfirming) return;
+                    onOpenLibraryItem(item);
+                  }}
+                  onKeyDown={(e) => {
+                    if (isConfirming) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onOpenLibraryItem(item);
+                    }
+                  }}
+                  className="lectra-card group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-card)] p-5 text-left outline-none transition duration-200 hover:-translate-y-px hover:border-[var(--accent-border-strong)]"
+                >
+                  <div>
+                    {/* Card top badges & inline delete confirmation */}
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                          style={
+                            item.mode === "deep_mastery"
+                              ? {
+                                  borderColor: "var(--accent-border)",
+                                  backgroundColor: "var(--accent-soft)",
+                                  color: "var(--accent-ink)",
+                                }
+                              : {
+                                  borderColor: "var(--info-border)",
+                                  backgroundColor: "var(--info-soft)",
+                                  color: "var(--info-ink)",
+                                }
+                          }
+                        >
+                          {item.mode === "deep_mastery" ? (
+                            <>
+                              <FlaskConical size={11} style={{ color: "var(--accent)" }} />
+                              Deep Mastery
+                            </>
+                          ) : (
+                            <>
+                              <BookOpenCheck size={11} style={{ color: "var(--info)" }} />
+                              Exam Focus
+                            </>
+                          )}
+                        </span>
+
+                        {partialCount > 0 && item.failedBatchMeta && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                            style={{
+                              borderColor: "var(--warning-border)",
+                              backgroundColor: "var(--warning-soft)",
+                              color: "var(--warning-ink)",
+                            }}
+                          >
+                            {item.failedBatchMeta.completedBatches}/
+                            {item.failedBatchMeta.totalBatches} batches
+                          </span>
+                        )}
+                      </div>
+
+                      {isConfirming ? (
+                        <div
+                          className="flex items-center gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              onDeleteLibraryItem(item.id);
+                            }}
+                            className="rounded-lg px-2.5 py-1 text-[11px] font-semibold transition hover:brightness-95"
+                            style={{
+                              backgroundColor: "var(--danger)",
+                              color: "var(--text-on-accent)",
+                            }}
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-control)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${item.title}`}
+                          title="Remove from My Library"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteId(item.id);
+                          }}
+                          className="rounded-lg p-1.5 text-[var(--text-muted)] opacity-70 transition hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] hover:opacity-100"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Title */}
+                    <h3 className="line-clamp-2 text-base font-semibold leading-snug text-[var(--text-primary)] transition group-hover:text-[var(--accent-ink)]">
+                      {cleanMathText(item.title)}
+                    </h3>
+
+                    {/* File & metadata */}
+                    <p
+                      title={item.fileName}
+                      className="mt-1 truncate font-mono text-xs text-[var(--text-muted)]"
+                    >
+                      {item.fileName}
+                    </p>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+                      <span className="inline-flex items-center gap-1">
+                        <Presentation size={12} className="text-[var(--text-muted)]" />
+                        {item.pageCount} page{item.pageCount === 1 ? "" : "s"}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Layers size={12} className="text-[var(--text-muted)]" />
+                        {item.lesson.modules.length} module
+                        {item.lesson.modules.length === 1 ? "" : "s"}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock size={12} className="text-[var(--text-muted)]" />
+                        {formatLastOpened(item.lastOpenedAt || item.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Completion progress bar */}
+                  <div className="mt-4 border-t border-[var(--border-divider)] pt-3">
+                    <div className="mb-1.5 flex items-center justify-between text-xs">
+                      <span className="text-[var(--text-secondary)]">
+                        {completedCount}/{item.lesson.modules.length} completed
+                      </span>
+                      <span
+                        className="font-mono font-semibold"
+                        style={{
+                          color: pct === 100 ? "var(--success-ink)" : "var(--text-primary)",
+                        }}
+                      >
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-progress-track)]">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${pct}%`,
+                          background:
+                            pct === 100
+                              ? "var(--progress-fill-complete)"
+                              : "var(--progress-fill)",
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </motion.section>
+      )}
     </div>
   );
 }

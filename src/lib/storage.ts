@@ -2,6 +2,7 @@ import type { StoredWorkspaceState } from "@/types/lesson";
 
 const KEY = "lectra_workspace_v1";
 const FONT_SIZE_KEY = "lectra_font_size_v2";
+const ACTIVE_LIBRARY_ID_KEY = "lectra_active_library_id_v1";
 
 export const STUDY_FONT_SIZES = [18, 20, 22, 24, 26, 28, 30] as const;
 export type StudyFontSize = (typeof STUDY_FONT_SIZES)[number];
@@ -56,6 +57,34 @@ export function saveStudyFontSize(size: StudyFontSize): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(FONT_SIZE_KEY, String(size));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadActiveLibraryId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_LIBRARY_ID_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveLibraryId(id: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ACTIVE_LIBRARY_ID_KEY, id);
+  } catch {
+    // ignore
+  }
+}
+
+export function clearActiveLibraryId(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(ACTIVE_LIBRARY_ID_KEY);
   } catch {
     // ignore
   }
