@@ -19,7 +19,7 @@
 
 | Interactive Study Workspace (Paper Light) | Interactive Visualizers & Micro-Tutor (Demo GIF) |
 | :---: | :---: |
-| <img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/62ac936c-f137-4935-927d-78b694b4e55d" /> | (https://github.com/user-attachments/assets/818bbc79-7674-4057-ac98-9217cb424497) |
+| <img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/62ac936c-f137-4935-927d-78b694b4e55d" /> | https://github.com/user-attachments/assets/818bbc79-7674-4057-ac98-9217cb424497 |
 | *Warm Editorial reading cards (`Core`, `Deep Dive`, `Worked Example`, `Common Pitfalls`)* | *`StepFlow` 2-frame animation, `Highlight-to-Ask` streaming tutor & `Weak-Spot` quiz drill* |
 
 ---
