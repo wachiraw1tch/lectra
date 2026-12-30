@@ -1,6 +1,6 @@
-# Lectra — Interactive AI Tutor for Lecture Slides
+<img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/37fc84ec-1488-42a2-84f7-95005c25e661" /># Lectra — Interactive AI Tutor for Lecture Slides
 
-[![CI](https://github.com/your-username/lectra/actions/workflows/ci.yml/badge.svg)](https://github.com/your-username/lectra/actions/workflows/ci.yml)
+[![CI](https://github.com/wachiraw1tch/lectra/actions/workflows/ci.yml/badge.svg)](https://github.com/wachiraw1tch/lectra/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-16_App_Router-black?logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Google_Gemini-Vision_%2B_Structured_JSON-4285F4?logo=google)
@@ -15,14 +15,15 @@
 
 ## Preview & Demo Media
 
-> *Drop your real screenshots / GIF recordings into `docs/assets/` and update the links below:*
+
 
 | Interactive Study Workspace (Paper Light) | Interactive Visualizers & Micro-Tutor (Demo GIF) |
 | :---: | :---: |
-| ![Lectra Workspace Paper Light](docs/assets/workspace-paper.png) | ![Lectra Interactive Demo](docs/assets/lectra-demo.gif) |
+| <img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/62ac936c-f137-4935-927d-78b694b4e55d" /> | [![Lectra Interactive Demo](docs/assets/lectra-demo.gif)](https://github.com/user-attachments/assets/818bbc79-7674-4057-ac98-9217cb424497) |
 | *Warm Editorial reading cards (`Core`, `Deep Dive`, `Worked Example`, `Common Pitfalls`)* | *`StepFlow` 2-frame animation, `Highlight-to-Ask` streaming tutor & `Weak-Spot` quiz drill* |
 
 ---
+
 
 ## System Architecture
 
@@ -63,16 +64,15 @@ flowchart TD
 
 ---
 
-## Evaluation & Benchmarks
+### Per-Deck Breakdown
 
-Every generated lesson records live latency, model fallbacks, auto-heal counts, Smart Vision Routing savings, and estimated API cost in the built-in **`Pipeline Stats`** popover. Fill in your benchmark runs below across real university slide decks:
-
-| Deck | Slides | JSON Validity % | Visual Auto-Heal | Latency (TTFB / Total) | Vision Token Savings | Est. Cost (USD / THB) | Manual Accuracy Notes |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| *e.g. OS — CPU Scheduling* | `34` | `100%` | `0 fixed` | `_._s / _._s` | `__% (X visual / Y text)` | `$0.00__ / ฿0.__` | *Fill after live test run* |
-| *e.g. OS — Kernel Modules* | `29` | `100%` | `_ fixed` | `_._s / _._s` | `__% (X visual / Y text)` | `$0.00__ / ฿0.__` | *Fill after live test run* |
-| *e.g. Algorithms — Dynamic Prog.* | `42` | `100%` | `_ fixed` | `_._s / _._s` | `__% (X visual / Y text)` | `$0.00__ / ฿0.__` | *Fill after live test run* |
-| *e.g. Computer Networks — TCP/IP* | `24` | `100%` | `_ fixed` | `_._s / _._s` | `__% (X visual / Y text)` | `$0.00__ / ฿0.__` | *Fill after live test run* |
+| Deck | Slides | Calls (Models) | TTFB | Pass 0 | Total Time | Vision Saved | Auto-Healed | Fallbacks / Retries | Est. Cost |
+| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `02_Predicate_Logic` | 24 | 5 (`3.1-flash-lite` ×4, `helium` ×1) | 24.9s | — | 46.8s | 92% (2V/22T) | 4 | 2 / 1 | ~$0.022 (฿0.76) |
+| `03_recursive_and_analysis` | 27 | 7 (`3.1-flash-lite` ×6, `3.5-flash-lite` ×1) | 9.6s | 2.2s | 127.6s | 15% (23V/4T) | 0 | 3 / 3 | ~$0.011 (฿0.36) |
+| `06_Bayes_Theorem` | 40 | 7 (`3.1-flash-lite` ×5, `3.5-flash-lite` ×2) | 26.6s | — | 59.7s | 0% (40V/0T) | 1 | 1 / 0 | ~$0.012 (฿0.41) |
+| `08_shortest_path` | 28 | 6 (`3.1-flash-lite` ×6) | 40.9s | 1.8s | 129.4s | 4% (27V/1T) | 2 | 4 / 2 | ~$0.012 (฿0.42) |
+| `06_Synchronization` | 28 | 5 (`3.1-flash-lite` ×5) | 25.9s | — | 59.3s | 0% (28V/0T) | 1 | 1 / 1 | ~$0.011 (฿0.38) |
 
 > **Reproducibility tip:** Click **`Pipeline Stats`** (bottom-right corner of any generated workspace) immediately after background batches finish to read exact `First Batch`, `Total Time`, `Vision Saved %`, `Auto-Healed`, `Fallbacks / Retries`, and token cost values.
 
@@ -186,14 +186,6 @@ Tested across **5 university lecture decks** (159 slides total, 29 model calls) 
 - **Smart Vision Routing Savings:** Avg 28.8% (deck-weighted visual share: 132/159 slides)
 - **Estimated Total Cost:** ~$0.0673 (~฿2.33) | Avg ~$0.0135 (~฿0.47) per deck
 
-### Per-Deck Breakdown
-| Deck | Slides | Calls (Models) | TTFB | Pass 0 | Total Time | Vision Saved | Auto-Healed | Fallbacks / Retries | Est. Cost |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `02_Predicate_Logic` | 24 | 5 (`3.1-flash-lite` ×4, `helium` ×1) | 24.9s | — | 46.8s | 92% (2V/22T) | 4 | 2 / 1 | ~$0.022 (฿0.76) |
-| `03_recursive_and_analysis` | 27 | 7 (`3.1-flash-lite` ×6, `3.5-flash-lite` ×1) | 9.6s | 2.2s | 127.6s | 15% (23V/4T) | 0 | 3 / 3 | ~$0.011 (฿0.36) |
-| `06_Bayes_Theorem` | 40 | 7 (`3.1-flash-lite` ×5, `3.5-flash-lite` ×2) | 26.6s | — | 59.7s | 0% (40V/0T) | 1 | 1 / 0 | ~$0.012 (฿0.41) |
-| `08_shortest_path` | 28 | 6 (`3.1-flash-lite` ×6) | 40.9s | 1.8s | 129.4s | 4% (27V/1T) | 2 | 4 / 2 | ~$0.012 (฿0.42) |
-| `06_Synchronization` | 28 | 5 (`3.1-flash-lite` ×5) | 25.9s | — | 59.3s | 0% (28V/0T) | 1 | 1 / 1 | ~$0.011 (฿0.38) |
 
 ### Observed Failure Modes & Mitigations
 - **429 / Retry Storm on earlier failed run:** An earlier `08_shortest_path` run hit client retries (`0 / 53`) before rate-limit backoff stabilized; cap client retries and respect `Retry-After`.
