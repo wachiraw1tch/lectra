@@ -17,7 +17,7 @@
 
 
 
-| Interactive Study Workspace (Paper Light) | Interactive Visualizers & Micro-Tutor (Demo GIF) |
+| Interactive Study Workspace (Paper Light) | Interactive Visualizers & Micro-Tutor (Demo Video) |
 | :---: | :---: |
 | <img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/62ac936c-f137-4935-927d-78b694b4e55d" /> | https://github.com/user-attachments/assets/818bbc79-7674-4057-ac98-9217cb424497 |
 | *Warm Editorial reading cards (`Core`, `Deep Dive`, `Worked Example`, `Common Pitfalls`)* | *`StepFlow` 2-frame animation, `Highlight-to-Ask` streaming tutor & `Weak-Spot` quiz drill* |
@@ -54,9 +54,9 @@ flowchart TD
 
 | Engineering Layer | Implementation & Measurable Impact |
 | :--- | :--- |
-| **Smart Vision Routing** | Inspects each PDF page's `page.getOperatorList()` in the browser for raster images (`paintImageXObject`) and dense vector paths (`>= 28` draw ops / `>= 45` segments). Pure text/code slides (`>= 80` chars, no diagrams) skip canvas rasterization and send extracted text only — typically saving **50–70% of vision tokens** and cutting upload payloads dramatically. |
+| **Smart Vision Routing** | Inspects each PDF page's `page.getOperatorList()` in the browser for raster images (`paintImageXObject`) and dense vector paths (`>= 28` draw ops / `>= 45` segments). Pure text/code slides (`>= 80` chars, no diagrams) skip canvas rasterization and send extracted text only — skipping rasterization for text-only slides (**18.4% of 147 benchmark slides; 0–92% per deck**). |
 | **Two-Pass Semantic Outlining** | **Pass 0** (`POST /api/plan-outline`) sends compact 250-char slide snippets to the fastest active Gemini model (strict `8s` budget with automatic fallback to deterministic chunking) to align batch cuts to real lecture topic boundaries and maintain deck-wide terminology/symbol consistency. |
-| **Dynamic Batching + Tail Merge** | Fast-start **Batch 1** processes only **3 slides** so users enter the Study Workspace within seconds while **Batch 2+** stream silently in the background (`6` slides/batch, `concurrency = 3` staggered by `300ms`). Leftover `1–2` slide tails merge automatically into the final batch to avoid wasted API calls. |
+| **Dynamic Batching + Tail Merge** | Fast-start **Batch 1** processes only **3 slides** so users can start studying after the first batch (**median 25.9s in benchmarks**) while **Batch 2+** stream silently in the background (`6` slides/batch, `concurrency = 3` staggered by `300ms`). Leftover `1–2` slide tails merge automatically into the final batch to avoid wasted API calls. |
 | **Multi-Model Fallback & Watchdogs** | Streams structured JSON with three active watchdogs (`16s` TTFT, `14s` inter-chunk stall, and runaway repetition-loop detection) across an ordered `GEMINI_MODEL` → `GEMINI_FALLBACK_MODELS` chain. Differentiated in-memory cooldowns (`5m` on `429`, `8s` on `503` spikes, `90s` on `0-byte` stalls) keep background batches routed to healthy fast models. |
 | **Deterministic Validator & Auto-Heal** | `validateAndHealLesson()` sanitizes every LLM response deterministically (zero extra LLM calls) before rendering or caching: remaps/drops dangling `StepFlow` & `InteractiveDiagram` node/edge IDs, falls back to `TextSummary` if `< 2` valid nodes remain, normalizes `CompareMatrix` rows, and filters out-of-range/duplicate `Quiz` options. Runtime React `ErrorBoundary` wrappers isolate visualizers and popovers against unexpected render faults. |
 | **Public Hardening: BYOK & Rate Limiting** | Strict Zod schemas and byte guards cap requests (`<= 20` slides/batch, `<= 60` slides/outline, `<= 1.5 MB` decoded base64 image per slide, `<= 10 MB` total request body returning `413` / `400`). An in-memory per-IP sliding-window rate limiter (`20 req / 10m` generation, `40 req / 10m` micro-tutor) returns `429` with `Retry-After`. Users can optionally supply their own Gemini key (**BYOK**) stored strictly in `localStorage`, forwarded via `x-gemini-api-key`, redacted from all server logs, isolated from global cooldowns, and exempt from demo IP rate limits. |
@@ -80,7 +80,7 @@ Tested across **5 university lecture decks** (147 slides total, 30 model calls) 
 ### Aggregate Summary
 - **Modules Dropped:** 0 (graceful visual fallback enabled)
 - **Auto-Healed Issues:** 8 total across 5 decks
-- **First Batch Latency (TTFB):** Avg 28.5s | Median 25.9s (range: 9.6s–40.9s)
+- **First Batch Latency (TTFB):** Avg Avg 25.6s | Median 25.9s (range: 9.6s–40.9s)
 - **Total Pipeline Time:** Avg 84.6s (range: 46.8s–129.4s)
 - **Smart Vision Routing Savings:** Avg 22.2% per deck | 18.4% overall (visual share: 120/147 slides)
 - **Estimated Total Cost:** ~$0.068 (~฿2.33) | Avg ~$0.0136 (~฿0.47) per deck
