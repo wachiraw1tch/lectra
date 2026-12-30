@@ -19,7 +19,7 @@
 
 | Interactive Study Workspace (Paper Light) | Interactive Visualizers & Micro-Tutor (Demo GIF) |
 | :---: | :---: |
-| <img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/62ac936c-f137-4935-927d-78b694b4e55d" /> | [![Lectra Interactive Demo](docs/assets/lectra-demo.gif)](https://github.com/user-attachments/assets/818bbc79-7674-4057-ac98-9217cb424497) |
+| <img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/62ac936c-f137-4935-927d-78b694b4e55d" /> | (https://github.com/user-attachments/assets/818bbc79-7674-4057-ac98-9217cb424497) |
 | *Warm Editorial reading cards (`Core`, `Deep Dive`, `Worked Example`, `Common Pitfalls`)* | *`StepFlow` 2-frame animation, `Highlight-to-Ask` streaming tutor & `Weak-Spot` quiz drill* |
 
 ---
@@ -63,6 +63,9 @@ flowchart TD
 | **Incomplete-Cache Safety & Exports** | IndexedDB (`My Library`) persists generation completeness metadata (`loadedSlidesCount / expectedSlidesCount`), surfacing an editorial warning banner if a session was interrupted mid-background-load so re-uploading the same PDF rebuilds cleanly. Selecting 4+ characters opens a module-grounded streaming micro-tutor (`POST /api/ask-selection`), missed quiz items persist as **Weak Spots** until answered right twice, and one-click exports produce Notion/Obsidian `.md`, UTF-8 BOM RFC-4180 Anki `.csv`, and `@media print` cheat sheets. |
 
 ---
+## Evaluation & Benchmarks
+
+Tested across **5 university lecture decks** (147 slides total, 30 model calls) using `gemini-3.1-flash-lite` as primary with fallback chain (`gemini-3.5-flash-lite` / configured fallbacks).
 
 ### Per-Deck Breakdown
 
@@ -73,6 +76,20 @@ flowchart TD
 | `06_Bayes_Theorem` | 40 | 7 (`3.1-flash-lite` ×5, `3.5-flash-lite` ×2) | 26.6s | — | 59.7s | 0% (40V/0T) | 1 | 1 / 0 | ~$0.012 (฿0.41) |
 | `08_shortest_path` | 28 | 6 (`3.1-flash-lite` ×6) | 40.9s | 1.8s | 129.4s | 4% (27V/1T) | 2 | 4 / 2 | ~$0.012 (฿0.42) |
 | `06_Synchronization` | 28 | 5 (`3.1-flash-lite` ×5) | 25.9s | — | 59.3s | 0% (28V/0T) | 1 | 1 / 1 | ~$0.011 (฿0.38) |
+
+### Aggregate Summary
+- **Modules Dropped:** 0 (graceful visual fallback enabled)
+- **Auto-Healed Issues:** 8 total across 5 decks
+- **First Batch Latency (TTFB):** Avg 28.5s | Median 25.9s (range: 9.6s–40.9s)
+- **Total Pipeline Time:** Avg 84.6s (range: 46.8s–129.4s)
+- **Smart Vision Routing Savings:** Avg 22.2% per deck | 18.4% overall (visual share: 120/147 slides)
+- **Estimated Total Cost:** ~$0.068 (~฿2.33) | Avg ~$0.0136 (~฿0.47) per deck
+
+
+### Observed Failure Modes & Mitigations
+- **429 / Retry Storm on earlier failed run:** An earlier `08_shortest_path` run hit client retries (`0 / 53`) before rate-limit backoff stabilized; cap client retries and respect `Retry-After`.
+- **Vision-heavy slide decks:** Decks with dense graphs, code blocks, or tables (`Bayes_Theorem`, `Synchronization`, `shortest_path`) route most/all pages to Vision, keeping accuracy intact at low cost (~฿0.38–฿0.42/deck).
+- **Inconsistent Pass 0 telemetry:** Pass 0 timing appeared on 2 of 5 decks (`—` on the rest), so telemetry logging should record explicit skip reasons.
 
 > **Reproducibility tip:** Click **`Pipeline Stats`** (bottom-right corner of any generated workspace) immediately after background batches finish to read exact `First Batch`, `Total Time`, `Vision Saved %`, `Auto-Healed`, `Fallbacks / Retries`, and token cost values.
 
@@ -173,22 +190,4 @@ npm run build
    - `GEMINI_MODEL` *(optional)* — defaults to `gemini-3.1-flash-lite`
    - `GEMINI_FALLBACK_MODELS` *(optional)* — comma-separated backup models
 4. Deploy! Visitors can explore the **`0ms` Sample Lesson** instantly, upload PDFs up to 60 pages under public demo limits, or plug in their own key via the top-bar **`API Key`** button.
-
-## Evaluation & Benchmarks
-
-Tested across **5 university lecture decks** (159 slides total, 29 model calls) using `gemini-3.1-flash-lite` as primary with fallback chain (`gemini-3.5-flash-lite` / configured fallbacks).
-
-### Aggregate Summary
-- **Modules Dropped:** 0 (graceful visual fallback enabled)
-- **Auto-Healed Issues:** 8 total across 5 decks
-- **First Batch Latency (TTFB):** Avg 28.5s | Median 25.9s (range: 9.6s–40.9s)
-- **Total Pipeline Time:** Avg 84.6s (range: 46.8s–129.4s)
-- **Smart Vision Routing Savings:** Avg 28.8% (deck-weighted visual share: 132/159 slides)
-- **Estimated Total Cost:** ~$0.0673 (~฿2.33) | Avg ~$0.0135 (~฿0.47) per deck
-
-
-### Observed Failure Modes & Mitigations
-- **429 / Retry Storm on earlier failed run:** An earlier `08_shortest_path` run hit client retries (`0 / 53`) before rate-limit backoff stabilized; cap client retries and respect `Retry-After`.
-- **Vision-heavy slide decks:** Decks with dense graphs, code blocks, or tables (`Bayes_Theorem`, `Synchronization`, `shortest_path`) route most/all pages to Vision, keeping accuracy intact at low cost (~฿0.38–฿0.42/deck).
-- **Inconsistent Pass 0 telemetry:** Pass 0 timing appeared on 2 of 5 decks (`—` on the rest), so telemetry logging should record explicit skip reasons.
 
