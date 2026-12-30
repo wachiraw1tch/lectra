@@ -6,7 +6,7 @@
 ![Gemini](https://img.shields.io/badge/Google_Gemini-Vision_%2B_Structured_JSON-4285F4?logo=google)
 ![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?logo=vitest&logoColor=white)
 
-> **Live Demo:** [https://lectra-demo.vercel.app](https://lectra-demo.vercel.app) *(replace with your Vercel deployment URL)*  
+> **Live Demo:** https://lectra-five.vercel.app/ 
 > **Zero-Friction Preview:** Click **`ลองดูบทเรียนตัวอย่าง · 0ms` / Try Sample Lesson** on the landing screen to explore a complete 4-module Operating Systems lesson (*Process Synchronization & Critical-Section Problem*) immediately with **zero API calls**.
 
 **Lectra** turns dense university PDF slide decks into an interactive, editorial-grade learning workspace. Rather than summarizing slides into generic bullet points, Lectra applies **Anchored Expansion & Gap Analysis** — cleanly separating slide-anchored **`Core`** teaching from **`Gap Bridged → Deep Dive`** explanations, step-by-step **`Worked Examples`**, **`Common Pitfalls`**, interactive Framer Motion visualizers (`StepFlow`, `CompareMatrix`, `InteractiveDiagram`), **`Highlight-to-Ask`** streaming micro-tutoring, and **`Weak-Spot`** active recall drills.
