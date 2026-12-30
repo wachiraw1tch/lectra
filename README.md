@@ -1,4 +1,4 @@
-<img width="1917" height="908" alt="image" src="https://github.com/user-attachments/assets/37fc84ec-1488-42a2-84f7-95005c25e661" /># Lectra — Interactive AI Tutor for Lecture Slides
+# Lectra — Interactive AI Tutor for Lecture Slides
 
 [![CI](https://github.com/wachiraw1tch/lectra/actions/workflows/ci.yml/badge.svg)](https://github.com/wachiraw1tch/lectra/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/Next.js-16_App_Router-black?logo=next.js)
