@@ -134,11 +134,21 @@ function buildModuleSchema(mode: LearningMode) {
         ["summary", "keyPoints"],
       ),
       extraContent: obj(
-        { gapIdentified: S(), explanation: S(), analogy: S() },
+        {
+          gapIdentified: S(
+            "Specific conceptual question or missing logical link skipped by the slide; Paragraph 1 of Deep Dive must directly answer this exact gap",
+          ),
+          explanation: S(
+            "Concise Deep Dive explanation that directly answers gapIdentified first without repeating coreContent definitions or examples",
+          ),
+          analogy: S(),
+        },
         ["gapIdentified", "explanation"],
       ),
       detailedExplanation: arr(
-        S("Teaching paragraph explaining the why and how step-by-step (2-4 paragraphs in deep_mastery)"),
+        S(
+          "Teaching paragraphs (2-4 in deep_mastery). Paragraph 1 MUST directly and thoroughly answer extraContent.gapIdentified without repeating definitions/examples from coreContent; later paragraphs deepen causal mechanisms and trade-offs.",
+        ),
       ),
       workedExample: obj(
         {
@@ -228,13 +238,15 @@ const accents = ["indigo", "cyan", "emerald", "amber"] as const;
 const pickAccent = (v: unknown, fallback: (typeof accents)[number]) =>
   (accents as readonly string[]).includes(v as string) ? (v as (typeof accents)[number]) : fallback;
 
-function normalizeVisual(v: Rec | undefined): VisualSpec | null {
-  if (!v) return null;
+function normalizeVisual(rawVisual: unknown): VisualSpec | null {
+  if (!rawVisual || typeof rawVisual !== "object" || Array.isArray(rawVisual)) return null;
+  const v = rawVisual as Rec;
   const title = s(v.title, "Visual");
   const subtitle = s(v.subtitle);
 
   if (v.type === "step_flow") {
-    const sf = (v.stepFlow ?? {}) as Rec;
+    if (!v.stepFlow || typeof v.stepFlow !== "object" || Array.isArray(v.stepFlow)) return null;
+    const sf = v.stepFlow as Rec;
     const nodes = a(sf.nodes).map((n) => ({
       id: s(n.id),
       label: s(n.label),
@@ -249,13 +261,17 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
       title: s(st.title),
       description: s(st.description),
     }));
+    if (nodes.length === 0 && steps.length === 0) return null;
     return { type: "step_flow", title, subtitle, nodes, steps };
   }
 
   if (v.type === "compare_matrix") {
-    const cm = (v.compareMatrix ?? {}) as Rec;
-    const l = (cm.leftItem ?? {}) as Rec;
-    const r = (cm.rightItem ?? {}) as Rec;
+    if (!v.compareMatrix || typeof v.compareMatrix !== "object" || Array.isArray(v.compareMatrix)) {
+      return null;
+    }
+    const cm = v.compareMatrix as Rec;
+    const l = (cm.leftItem && typeof cm.leftItem === "object" ? cm.leftItem : {}) as Rec;
+    const r = (cm.rightItem && typeof cm.rightItem === "object" ? cm.rightItem : {}) as Rec;
     const dimensions = a(cm.dimensions).map((d, i) => ({
       id: s(d.id, `d${i}`),
       label: s(d.label),
@@ -264,6 +280,7 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
       tradeoffNote: s(d.tradeoffNote),
       winner: (["left", "right", "tie"] as const).find((w) => w === d.winner),
     }));
+    if (dimensions.length === 0) return null;
     return {
       type: "compare_matrix",
       title,
@@ -275,7 +292,14 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
   }
 
   if (v.type === "interactive_diagram") {
-    const dg = (v.interactiveDiagram ?? {}) as Rec;
+    if (
+      !v.interactiveDiagram ||
+      typeof v.interactiveDiagram !== "object" ||
+      Array.isArray(v.interactiveDiagram)
+    ) {
+      return null;
+    }
+    const dg = v.interactiveDiagram as Rec;
     const raw = a(dg.nodes);
     const nodes = raw.map((n) => ({
       id: s(n.id),
@@ -288,6 +312,7 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
         relationLabel: s(c.relationLabel),
       })),
     }));
+    if (nodes.length === 0) return null;
     const sanitizeLayerLabel = (val: unknown): string => {
       const raw = s(val).trim();
       if (!raw || raw.length > 60) return "";
@@ -295,7 +320,10 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
       if (!cut) return "";
       return cut.length > 36 ? `${cut.slice(0, 35).trimEnd()}…` : cut;
     };
-    const rawLabels = dg.layerLabels as Rec | undefined;
+    const rawLabels =
+      dg.layerLabels && typeof dg.layerLabels === "object"
+        ? (dg.layerLabels as Rec)
+        : undefined;
     const topLabel = rawLabels ? sanitizeLayerLabel(rawLabels.top) : "";
     const middleLabel = rawLabels ? sanitizeLayerLabel(rawLabels.middle) : "";
     const bottomLabel = rawLabels ? sanitizeLayerLabel(rawLabels.bottom) : "";
@@ -307,7 +335,13 @@ function normalizeVisual(v: Rec | undefined): VisualSpec | null {
             ...(bottomLabel ? { bottom: bottomLabel } : {}),
           }
         : undefined;
-    return { type: "interactive_diagram", title, subtitle, ...(layerLabels ? { layerLabels } : {}), nodes };
+    return {
+      type: "interactive_diagram",
+      title,
+      subtitle,
+      ...(layerLabels ? { layerLabels } : {}),
+      nodes,
+    };
   }
   return null;
 }
@@ -338,33 +372,60 @@ function normalizeQuiz(q: Rec, moduleIds: Set<string>, fallbackModule: string, i
   return null;
 }
 
-export function normalizeGeminiLesson(rawJson: unknown, mode: LearningMode): LessonPlan {
+export interface NormalizeLessonResult {
+  lesson: LessonPlan;
+  healedCount: number;
+}
+
+/**
+ * Normalizes raw Gemini JSON into a LessonPlan while NEVER dropping a module whose
+ * `visual` field is missing or malformed — preserves all text fields, omits the broken
+ * `visual`, and increments `healedCount`.
+ */
+export function normalizeGeminiLessonWithStats(
+  rawJson: unknown,
+  mode: LearningMode,
+): NormalizeLessonResult {
   const parsed = rawSchema.parse(rawJson);
   const modules: LessonModule[] = [];
+  let healedCount = 0;
 
-  parsed.modules.forEach((m: Rec, i: number) => {
-    const core = (m.coreContent ?? {}) as Rec;
-    const extra = (m.extraContent ?? {}) as Rec;
-    const visual =
-      normalizeVisual(m.visual as Rec | undefined) ??
-      ({
-        type: "step_flow",
-        title: s(m.title, `Module ${i + 1}`),
-        subtitle: "",
-        nodes: [],
-        steps: [],
-      } satisfies VisualSpec);
-    const sq = m.sideQuest as Rec | undefined;
-    const we = m.workedExample as Rec | undefined;
-    const slides = (Array.isArray(m.sourceSlides) ? m.sourceSlides : []).filter((x): x is number => typeof x === "number");
+  parsed.modules.forEach((rawMod: unknown, i: number) => {
+    if (!rawMod || typeof rawMod !== "object" || Array.isArray(rawMod)) {
+      healedCount += 1;
+      return;
+    }
+    const m = rawMod as Rec;
+    const core = (m.coreContent && typeof m.coreContent === "object" ? m.coreContent : {}) as Rec;
+    const extra = (
+      m.extraContent && typeof m.extraContent === "object" ? m.extraContent : {}
+    ) as Rec;
 
-    const detailedExplanation = (Array.isArray(m.detailedExplanation) ? m.detailedExplanation : [])
+    // Preserve the entire module even when visual is malformed/missing; omit only `visual` and count it as healed.
+    const normalizedVisual = normalizeVisual(m.visual);
+    if (normalizedVisual === null) {
+      healedCount += 1;
+    }
+
+    const sq = m.sideQuest && typeof m.sideQuest === "object" ? (m.sideQuest as Rec) : undefined;
+    const we =
+      m.workedExample && typeof m.workedExample === "object"
+        ? (m.workedExample as Rec)
+        : undefined;
+    const slides = (Array.isArray(m.sourceSlides) ? m.sourceSlides : []).filter(
+      (x): x is number => typeof x === "number",
+    );
+
+    const detailedExplanation = (
+      Array.isArray(m.detailedExplanation) ? m.detailedExplanation : []
+    )
       .map((p) => (typeof p === "string" ? p.trim() : ""))
       .filter(Boolean);
 
-    const workedSteps = we && Array.isArray(we.steps)
-      ? we.steps.map((st) => (typeof st === "string" ? st.trim() : "")).filter(Boolean)
-      : [];
+    const workedSteps =
+      we && Array.isArray(we.steps)
+        ? we.steps.map((st) => (typeof st === "string" ? st.trim() : "")).filter(Boolean)
+        : [];
     const workedExample =
       we && (s(we.scenario).trim() || workedSteps.length > 0)
         ? {
@@ -405,7 +466,7 @@ export function normalizeGeminiLesson(rawJson: unknown, mode: LearningMode): Les
               takeaway: s(sq.takeaway),
             }
           : undefined,
-      visual,
+      ...(normalizedVisual ? { visual: normalizedVisual } : {}),
     });
   });
 
@@ -413,17 +474,34 @@ export function normalizeGeminiLesson(rawJson: unknown, mode: LearningMode): Les
     throw new Error("The AI response did not contain any usable modules.");
   }
   const moduleIds = new Set(modules.map((m) => m.id));
-  const quizzes = parsed.quizzes
-    .map((q: Rec, i: number) => normalizeQuiz(q, moduleIds, modules[0].id, i))
-    .filter((q: QuizQuestion | null): q is QuizQuestion => q !== null);
+  const quizzes: QuizQuestion[] = [];
+  parsed.quizzes.forEach((rawQuiz: unknown, i: number) => {
+    if (!rawQuiz || typeof rawQuiz !== "object" || Array.isArray(rawQuiz)) {
+      healedCount += 1;
+      return;
+    }
+    const normalized = normalizeQuiz(rawQuiz as Rec, moduleIds, modules[0].id, i);
+    if (normalized) {
+      quizzes.push(normalized);
+    } else {
+      healedCount += 1;
+    }
+  });
 
   return {
-    id: `lesson-${Date.now()}`,
-    lessonTitle: parsed.lessonTitle || "Untitled Lesson",
-    overview: parsed.overview,
-    detectedLanguage: parsed.detectedLanguage || "unknown",
-    mode,
-    modules,
-    quizzes,
+    lesson: {
+      id: `lesson-${Date.now()}`,
+      lessonTitle: parsed.lessonTitle || "Untitled Lesson",
+      overview: parsed.overview,
+      detectedLanguage: parsed.detectedLanguage || "unknown",
+      mode,
+      modules,
+      quizzes,
+    },
+    healedCount,
   };
+}
+
+export function normalizeGeminiLesson(rawJson: unknown, mode: LearningMode): LessonPlan {
+  return normalizeGeminiLessonWithStats(rawJson, mode).lesson;
 }

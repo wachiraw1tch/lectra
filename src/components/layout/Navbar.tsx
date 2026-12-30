@@ -10,6 +10,7 @@ import {
   FileText,
   FlaskConical,
   GraduationCap,
+  KeyRound,
   Layers,
   Moon,
   PanelLeftClose,
@@ -37,6 +38,8 @@ export function Navbar({
   onPrint,
   onExportMarkdown,
   onExportAnki,
+  hasCustomKey,
+  onOpenApiKey,
   onClear,
 }: {
   mode?: LearningMode;
@@ -50,6 +53,8 @@ export function Navbar({
   onPrint?: () => void;
   onExportMarkdown?: () => void;
   onExportAnki?: () => void;
+  hasCustomKey?: boolean;
+  onOpenApiKey?: () => void;
   onClear?: () => void;
 }) {
   const [exportOpen, setExportOpen] = useState(false);
@@ -139,7 +144,7 @@ export function Navbar({
             }}
           >
             <Sparkles size={11} />
-            Demo
+            Sample · 0ms
           </span>
         )}
 
@@ -231,6 +236,43 @@ export function Navbar({
             );
           })}
         </div>
+
+        {onOpenApiKey && (
+          <button
+            type="button"
+            onClick={onOpenApiKey}
+            title={
+              hasCustomKey
+                ? "Custom Gemini API key active (click to manage)"
+                : "Bring your own Gemini API key (optional)"
+            }
+            aria-label="Manage Gemini API key"
+            style={
+              hasCustomKey
+                ? {
+                    borderColor: "var(--success-border)",
+                    backgroundColor: "var(--success-soft)",
+                    color: "var(--success-ink)",
+                  }
+                : { boxShadow: "var(--shadow-control)" }
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+              hasCustomKey
+                ? "hover:brightness-97"
+                : "border-[var(--border-subtle)] bg-[var(--bg-control)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <KeyRound size={12} style={hasCustomKey ? { color: "var(--success)" } : undefined} />
+            <span className="hidden md:inline">{hasCustomKey ? "API Key" : "API Key"}</span>
+            {hasCustomKey && (
+              <span
+                aria-hidden
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: "var(--success)" }}
+              />
+            )}
+          </button>
+        )}
 
         {onPrint && (
           <button

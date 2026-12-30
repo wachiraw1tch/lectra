@@ -80,10 +80,12 @@ export function ModuleStage({
         </h1>
       </header>
 
-      {/* Interactive Visualizer */}
-      <div data-lectra-ignore-selection="true">
-        <VisualRenderer spec={module.visual} />
-      </div>
+      {/* Interactive Visualizer (omitted gracefully if malformed diagram was stripped) */}
+      {module.visual && (
+        <div data-lectra-ignore-selection="true">
+          <VisualRenderer spec={module.visual} />
+        </div>
+      )}
 
       {/* 2-Column Core + Deep Dive */}
       <div className="grid w-full grid-cols-1 gap-6 lg:grid-cols-2">

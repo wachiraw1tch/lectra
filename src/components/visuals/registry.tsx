@@ -4,6 +4,7 @@ import type { ComponentType } from "react";
 import { BookOpen, GitBranch, Layers, Network } from "lucide-react";
 import type { TextSummaryVisualSpec, VisualSpec } from "@/types/lesson";
 import { cleanMathText, InlineRich } from "@/components/ui/RichText";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { StepFlowVisual } from "./StepFlowVisual";
 import { CompareMatrixVisual } from "./CompareMatrixVisual";
 import { InteractiveDiagramVisual } from "./InteractiveDiagramVisual";
@@ -101,7 +102,13 @@ export function VisualRenderer({ spec }: { spec: VisualSpec }) {
           {entry.label}
         </span>
       </div>
-      <Comp spec={spec} />
+      <ErrorBoundary
+        resetKey={`${spec.type}-${spec.title}`}
+        fallbackTitle="Visualizer couldn't render this diagram"
+        fallbackDescription="The lesson notes below are unaffected. Click Try again to reload the interactive view."
+      >
+        <Comp spec={spec} />
+      </ErrorBoundary>
     </section>
   );
 }

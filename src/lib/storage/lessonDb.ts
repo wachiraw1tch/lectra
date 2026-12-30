@@ -1,6 +1,7 @@
 import type {
   LanguagePreference,
   LearningMode,
+  LessonCompletenessMeta,
   LessonPipelineTelemetry,
   LessonPlan,
   QuestionQuizStats,
@@ -27,12 +28,88 @@ export interface LibraryLessonRecord {
   lastOpenedAt: number;
   lesson: LessonPlan;
   failedBatchMeta?: FailedBatchMeta | null;
+  completeness?: LessonCompletenessMeta;
   completedModuleIds: string[];
   activeModuleIndex?: number;
   quizAnswers?: Record<string, QuizAnswerState>;
   quizFinished?: boolean;
   quizStats?: Record<string, QuestionQuizStats>;
   telemetry?: LessonPipelineTelemetry;
+}
+
+/**
+ * Resolves lesson completeness metadata from a saved IndexedDB record, falling back
+ * gracefully for legacy partial records saved before `completeness` existed.
+ */
+export function resolveRecordCompleteness(
+  record: Pick<
+    LibraryLessonRecord,
+    "completeness" | "failedBatchMeta" | "startPage" | "endPage" | "pageCount" | "lesson" | "telemetry"
+  >,
+): LessonCompletenessMeta | null {
+  if (record.completeness) {
+    return record.completeness;
+  }
+
+  const expectedSlidesCount =
+    typeof record.startPage === "number" &&
+    typeof record.endPage === "number" &&
+    record.endPage >= record.startPage
+      ? record.endPage - record.startPage + 1
+      : Math.max(record.pageCount || 0, 0);
+
+  const uniqueLoadedSlides = new Set<number>();
+  for (const mod of record.lesson?.modules ?? []) {
+    for (const p of mod.sourceSlides ?? []) {
+      if (Number.isInteger(p) && p > 0) uniqueLoadedSlides.add(p);
+    }
+  }
+
+  if (
+    record.failedBatchMeta &&
+    record.failedBatchMeta.completedBatches < record.failedBatchMeta.totalBatches
+  ) {
+    const loadedSlidesCount = Math.min(
+      uniqueLoadedSlides.size,
+      Math.max(expectedSlidesCount - 1, 0),
+    );
+    return {
+      isComplete: false,
+      expectedSlidesCount: Math.max(expectedSlidesCount, loadedSlidesCount + 1),
+      loadedSlidesCount,
+      completedBatches: record.failedBatchMeta.completedBatches,
+      totalBatches: record.failedBatchMeta.totalBatches,
+    };
+  }
+
+  const telCompleted = record.telemetry?.completedBatches;
+  const telTotal = record.telemetry?.totalBatches;
+  if (typeof telCompleted === "number" && typeof telTotal === "number" && telCompleted < telTotal) {
+    const loadedSlidesCount = Math.min(
+      uniqueLoadedSlides.size,
+      Math.max(expectedSlidesCount - 1, 0),
+    );
+    return {
+      isComplete: false,
+      expectedSlidesCount: Math.max(expectedSlidesCount, loadedSlidesCount + 1),
+      loadedSlidesCount,
+      completedBatches: telCompleted,
+      totalBatches: telTotal,
+    };
+  }
+
+  return null;
+}
+
+/** Returns true when a cached IndexedDB lesson was interrupted before all batches finished. */
+export function isIncompleteLibraryRecord(
+  record: Pick<
+    LibraryLessonRecord,
+    "completeness" | "failedBatchMeta" | "startPage" | "endPage" | "pageCount" | "lesson" | "telemetry"
+  >,
+): boolean {
+  const meta = resolveRecordCompleteness(record);
+  return Boolean(meta && !meta.isComplete);
 }
 
 /** Returns true if a question is currently an active weak spot needing targeted review. */

@@ -11,6 +11,7 @@ import {
   FileText,
   FlaskConical,
   HardDrive,
+  KeyRound,
   Languages,
   Layers,
   ListChecks,
@@ -19,6 +20,7 @@ import {
   Trash2,
   UploadCloud,
   WandSparkles,
+  Zap,
 } from "lucide-react";
 import type { ApiErrorBody, LanguagePreference, LearningMode } from "@/types/lesson";
 import { getPdfPageCount } from "@/lib/pdf/renderSlides";
@@ -30,11 +32,13 @@ import {
 import {
   computePdfLessonId,
   getLibraryLesson,
+  isIncompleteLibraryRecord,
+  resolveRecordCompleteness,
   type LibraryLessonRecord,
 } from "@/lib/storage/lessonDb";
 import { cleanMathText } from "@/components/ui/RichText";
 
-const MAX_PAGES = 80;
+const MAX_PAGES = 60;
 
 export interface GenerateRequest {
   file: File;
@@ -67,16 +71,20 @@ function formatLastOpened(ts: number): string {
 export function UploadStudio({
   error,
   libraryItems,
+  hasCustomKey = false,
   onGenerate,
   onDemo,
+  onOpenApiKey,
   onOpenLibraryItem,
   onDeleteLibraryItem,
   onCacheHit,
 }: {
   error: ApiErrorBody | null;
   libraryItems: LibraryLessonRecord[];
+  hasCustomKey?: boolean;
   onGenerate: (req: GenerateRequest) => void;
   onDemo: () => void;
+  onOpenApiKey?: () => void;
   onOpenLibraryItem: (record: LibraryLessonRecord) => void;
   onDeleteLibraryItem: (id: string) => void;
   onCacheHit: (record: LibraryLessonRecord, sourceReq: GenerateRequest) => void;
@@ -105,7 +113,7 @@ export function UploadStudio({
         computePdfLessonId(f, mode),
       ]);
       const cached = await getLibraryLesson(fingerprint);
-      if (cached) {
+      if (cached && !isIncompleteLibraryRecord(cached)) {
         onCacheHit(cached, {
           file: f,
           startPage: 1,
@@ -118,8 +126,12 @@ export function UploadStudio({
       }
       setFile(f);
       setPageCount(n);
-      setStart(1);
-      setEnd(Math.min(n, MAX_PAGES));
+      setStart(cached?.startPage ? Math.max(1, Math.min(cached.startPage, n)) : 1);
+      setEnd(
+        cached?.endPage
+          ? Math.max(1, Math.min(cached.endPage, n, MAX_PAGES))
+          : Math.min(n, MAX_PAGES),
+      );
     } catch {
       setLocalError("Could not read this PDF. It may be corrupted or password protected.");
     }
@@ -201,108 +213,149 @@ export function UploadStudio({
         transition={{ duration: 0.4, delay: 0.06, ease: "easeOut" }}
         className="lectra-card space-y-8 rounded-3xl border border-[var(--border-card)] p-6 sm:p-9"
       >
-        {/* Step 1: PDF Dropzone */}
+        {/* Step 1: PDF Dropzone + Zero-Friction 0ms Sample Lesson CTA */}
         <div>
-          <SectionLabel step="01" title="Lecture PDF" subtitle="Up to 80 pages per session" />
-          <div
-            role="button"
-            tabIndex={0}
-            onClick={() => inputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
+          <SectionLabel step="01" title="Lecture PDF" subtitle={`Up to ${MAX_PAGES} pages per session`} />
+          <div className={file ? "" : "grid grid-cols-1 gap-3.5 md:grid-cols-[1fr_248px]"}>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => inputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  inputRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
                 e.preventDefault();
-                inputRef.current?.click();
-              }
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              void handleFile(e.dataTransfer.files[0]);
-            }}
-            className="lectra-stage-grid group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-[1.5px] border-dashed px-6 py-10 text-center outline-none transition duration-200 hover:border-[var(--accent)]"
-            style={{
-              borderColor: dragging
-                ? "var(--accent)"
-                : file
-                  ? "var(--success-border)"
-                  : "var(--border-strong)",
-              backgroundColor: dragging ? "var(--accent-soft)" : undefined,
-            }}
-          >
-            {file ? (
-              <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:justify-between sm:text-left">
-                <div className="flex items-center gap-3.5">
-                  <div
-                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border"
-                    style={{
-                      borderColor: "var(--success-border)",
-                      backgroundColor: "var(--success-soft)",
-                      color: "var(--success)",
-                    }}
-                  >
-                    <FileText size={22} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-base font-semibold text-[var(--text-primary)]">
-                      {file.name}
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                void handleFile(e.dataTransfer.files[0]);
+              }}
+              className="lectra-stage-grid group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-[1.5px] border-dashed px-6 py-10 text-center outline-none transition duration-200 hover:border-[var(--accent)]"
+              style={{
+                borderColor: dragging
+                  ? "var(--accent)"
+                  : file
+                    ? "var(--success-border)"
+                    : "var(--border-strong)",
+                backgroundColor: dragging ? "var(--accent-soft)" : undefined,
+              }}
+            >
+              {file ? (
+                <div className="flex w-full flex-col items-center gap-3 sm:flex-row sm:justify-between sm:text-left">
+                  <div className="flex items-center gap-3.5">
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border"
+                      style={{
+                        borderColor: "var(--success-border)",
+                        backgroundColor: "var(--success-soft)",
+                        color: "var(--success)",
+                      }}
+                    >
+                      <FileText size={22} />
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-                      <span
-                        className="inline-flex items-center gap-1 font-medium"
-                        style={{ color: "var(--success-ink)" }}
-                      >
-                        <Check size={12} /> Ready
-                      </span>
-                      <span>·</span>
-                      <span className="font-mono">{pageCount} pages detected</span>
+                    <div className="min-w-0">
+                      <div className="truncate text-base font-semibold text-[var(--text-primary)]">
+                        {file.name}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                        <span
+                          className="inline-flex items-center gap-1 font-medium"
+                          style={{ color: "var(--success-ink)" }}
+                        >
+                          <Check size={12} /> Ready
+                        </span>
+                        <span>·</span>
+                        <span className="font-mono">{pageCount} pages detected</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition group-hover:border-[var(--border-strong)] group-hover:text-[var(--text-primary)]">
-                  Replace PDF
-                </span>
-              </div>
-            ) : (
-              <>
-                <div
-                  className="mb-3.5 flex h-13 w-13 items-center justify-center rounded-2xl border transition duration-200 group-hover:scale-105"
-                  style={{
-                    borderColor: "var(--accent-border)",
-                    backgroundColor: "var(--accent-soft)",
-                    color: "var(--accent)",
-                  }}
-                >
-                  <UploadCloud size={24} />
-                </div>
-                <div className="text-base font-semibold text-[var(--text-primary)]">
-                  Drop your lecture PDF here, or{" "}
-                  <span
-                    className="underline decoration-1 underline-offset-4"
-                    style={{ color: "var(--accent)" }}
-                  >
-                    browse files
+                  <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition group-hover:border-[var(--border-strong)] group-hover:text-[var(--text-primary)]">
+                    Replace PDF
                   </span>
                 </div>
-                <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-                  Pages render locally in your browser · Previously generated PDFs open instantly
-                </p>
-              </>
+              ) : (
+                <>
+                  <div
+                    className="mb-3.5 flex h-13 w-13 items-center justify-center rounded-2xl border transition duration-200 group-hover:scale-105"
+                    style={{
+                      borderColor: "var(--accent-border)",
+                      backgroundColor: "var(--accent-soft)",
+                      color: "var(--accent)",
+                    }}
+                  >
+                    <UploadCloud size={24} />
+                  </div>
+                  <div className="text-base font-semibold text-[var(--text-primary)]">
+                    Drop your lecture PDF here, or{" "}
+                    <span
+                      className="underline decoration-1 underline-offset-4"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      browse files
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs text-[var(--text-muted)]">
+                    Pages render locally in your browser · Previously generated PDFs open instantly
+                  </p>
+                </>
+              )}
+              <input
+                ref={inputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  void handleFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+
+            {!file && (
+              <div className="lectra-inset flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] p-4 text-left">
+                <div>
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                    style={{
+                      borderColor: "var(--warning-border)",
+                      backgroundColor: "var(--warning-soft)",
+                      color: "var(--warning-ink)",
+                    }}
+                  >
+                    <Zap size={11} style={{ color: "var(--warning)" }} />
+                    Instant Preview · 0ms
+                  </span>
+                  <h3 className="mt-2.5 text-sm font-semibold leading-snug text-[var(--text-primary)]">
+                    OS: Process Synchronization
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    4 full modules, StepFlow &amp; Compare diagrams, Worked Examples, Quiz &amp;
+                    Pipeline Stats — zero API wait.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onDemo}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition hover:brightness-97 active:scale-[0.99]"
+                  style={{
+                    borderColor: "var(--warning-border)",
+                    backgroundColor: "var(--warning-soft)",
+                    color: "var(--warning-ink)",
+                  }}
+                >
+                  <Sparkles size={13} style={{ color: "var(--warning)" }} />
+                  ลองดูบทเรียนตัวอย่าง · 0ms
+                </button>
+              </div>
             )}
-            <input
-              ref={inputRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              className="hidden"
-              onChange={(e) => {
-                void handleFile(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
           </div>
 
           {file && (
@@ -400,22 +453,40 @@ export function UploadStudio({
           </div>
         </div>
 
-        {/* Error Alert */}
+        {/* Error / Rate-Limit Alert */}
         {shownError && (
           <div
             className="flex gap-3 rounded-2xl border p-4 text-sm"
-            style={{
-              borderColor: "var(--danger-border)",
-              backgroundColor: "var(--danger-soft)",
-            }}
+            style={
+              shownError.code === "DEMO_RATE_LIMITED"
+                ? {
+                    borderColor: "var(--warning-border)",
+                    backgroundColor: "var(--warning-soft)",
+                  }
+                : {
+                    borderColor: "var(--danger-border)",
+                    backgroundColor: "var(--danger-soft)",
+                  }
+            }
           >
             <AlertTriangle
               size={18}
               className="mt-0.5 shrink-0"
-              style={{ color: "var(--danger)" }}
+              style={{
+                color:
+                  shownError.code === "DEMO_RATE_LIMITED" ? "var(--warning)" : "var(--danger)",
+              }}
             />
             <div>
-              <div className="font-semibold" style={{ color: "var(--danger-ink)" }}>
+              <div
+                className="font-semibold"
+                style={{
+                  color:
+                    shownError.code === "DEMO_RATE_LIMITED"
+                      ? "var(--warning-ink)"
+                      : "var(--danger-ink)",
+                }}
+              >
                 {shownError.error}
               </div>
               {"hint" in shownError && shownError.hint && (
@@ -423,55 +494,96 @@ export function UploadStudio({
                   {shownError.hint}
                 </div>
               )}
-              {shownError.code === "MISSING_API_KEY" && (
-                <button
-                  type="button"
-                  onClick={onDemo}
-                  className="mt-2 text-xs font-semibold underline underline-offset-4"
-                  style={{ color: "var(--accent-ink)" }}
-                >
-                  Try the interactive demo lesson instead →
-                </button>
-              )}
+              <div className="mt-2.5 flex flex-wrap items-center gap-4">
+                {onOpenApiKey &&
+                  (shownError.code === "DEMO_RATE_LIMITED" ||
+                    shownError.code === "RATE_LIMITED" ||
+                    shownError.code === "MISSING_API_KEY" ||
+                    shownError.code === "INVALID_API_KEY") && (
+                    <button
+                      type="button"
+                      onClick={onOpenApiKey}
+                      className="inline-flex items-center gap-1 text-xs font-semibold underline underline-offset-4"
+                      style={{ color: "var(--accent-ink)" }}
+                    >
+                      <KeyRound size={12} />
+                      Add your Gemini API key →
+                    </button>
+                  )}
+                {(shownError.code === "MISSING_API_KEY" ||
+                  shownError.code === "DEMO_RATE_LIMITED") && (
+                  <button
+                    type="button"
+                    onClick={onDemo}
+                    className="text-xs font-semibold underline underline-offset-4"
+                    style={{ color: "var(--warning-ink)" }}
+                  >
+                    Try the instant 0ms Sample Lesson →
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
 
         {/* Action Row */}
-        <div className="flex flex-col gap-3 border-t border-[var(--border-divider)] pt-6 sm:flex-row">
-          <button
-            type="button"
-            disabled={!file}
-            onClick={() =>
-              file &&
-              onGenerate({
-                file,
-                startPage: start,
-                endPage: end,
-                pageCount,
-                mode,
-                languagePref: lang,
-              })
-            }
-            className="lectra-btn-primary flex flex-1 items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-semibold outline-none transition hover:-translate-y-px active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:translate-y-0"
-          >
-            <WandSparkles size={16} />
-            Generate Interactive Lesson
-          </button>
+        <div className="space-y-3 border-t border-[var(--border-divider)] pt-6">
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              disabled={!file}
+              onClick={() =>
+                file &&
+                onGenerate({
+                  file,
+                  startPage: start,
+                  endPage: end,
+                  pageCount,
+                  mode,
+                  languagePref: lang,
+                })
+              }
+              className="lectra-btn-primary flex flex-1 items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-semibold outline-none transition hover:-translate-y-px active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none disabled:hover:translate-y-0"
+            >
+              <WandSparkles size={16} />
+              Generate Interactive Lesson
+            </button>
 
-          <button
-            type="button"
-            onClick={onDemo}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border px-5 py-3.5 text-sm font-semibold transition hover:brightness-97 active:scale-[0.99]"
-            style={{
-              borderColor: "var(--warning-border)",
-              backgroundColor: "var(--warning-soft)",
-              color: "var(--warning-ink)",
-            }}
-          >
-            <Sparkles size={15} style={{ color: "var(--warning)" }} />
-            Try Demo Lesson (HTTP &amp; TCP)
-          </button>
+            <button
+              type="button"
+              onClick={onDemo}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border px-5 py-3.5 text-sm font-semibold transition hover:brightness-97 active:scale-[0.99]"
+              style={{
+                borderColor: "var(--warning-border)",
+                backgroundColor: "var(--warning-soft)",
+                color: "var(--warning-ink)",
+              }}
+            >
+              <Sparkles size={15} style={{ color: "var(--warning)" }} />
+              Try Sample Lesson · 0ms
+            </button>
+          </div>
+
+          {onOpenApiKey && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[var(--text-muted)]">
+              <span>
+                {hasCustomKey
+                  ? "Using your personal Gemini API key (rate limits bypassed)."
+                  : "Have your own Gemini key? Paste it locally for higher limits."}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenApiKey}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-control)] px-2.5 py-1 font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <KeyRound
+                  size={12}
+                  style={hasCustomKey ? { color: "var(--success)" } : undefined}
+                />
+                {hasCustomKey ? "Manage API Key" : "Use your own API Key"}
+              </button>
+            </div>
+          )}
         </div>
       </motion.div>
 
@@ -524,6 +636,8 @@ export function UploadStudio({
               ).length;
               const pct = Math.round((completedCount / totalModules) * 100);
               const isConfirming = confirmDeleteId === item.id;
+              const completeness = resolveRecordCompleteness(item);
+              const isIncomplete = Boolean(completeness && !completeness.isComplete);
               const partialCount = item.failedBatchMeta?.failedBatchIndices?.length ?? 0;
 
               return (
@@ -577,7 +691,7 @@ export function UploadStudio({
                           )}
                         </span>
 
-                        {partialCount > 0 && item.failedBatchMeta && (
+                        {isIncomplete && completeness ? (
                           <span
                             className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
                             style={{
@@ -586,9 +700,24 @@ export function UploadStudio({
                               color: "var(--warning-ink)",
                             }}
                           >
-                            {item.failedBatchMeta.completedBatches}/
-                            {item.failedBatchMeta.totalBatches} batches
+                            ไม่ครบ {completeness.loadedSlidesCount}/
+                            {completeness.expectedSlidesCount} หน้า
                           </span>
+                        ) : (
+                          partialCount > 0 &&
+                          item.failedBatchMeta && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                borderColor: "var(--warning-border)",
+                                backgroundColor: "var(--warning-soft)",
+                                color: "var(--warning-ink)",
+                              }}
+                            >
+                              {item.failedBatchMeta.completedBatches}/
+                              {item.failedBatchMeta.totalBatches} batches
+                            </span>
+                          )
                         )}
                       </div>
 

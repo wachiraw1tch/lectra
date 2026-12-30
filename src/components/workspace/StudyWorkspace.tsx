@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, RotateCcw, X, Zap } from "lucide-react";
+import { AlertTriangle, BookOpen, RotateCcw, UploadCloud, X, Zap } from "lucide-react";
 import type {
   BackgroundBatchStatus,
   QuizAnswerState,
@@ -14,6 +14,7 @@ import { ModuleStage } from "./ModuleStage";
 import { PipelineTelemetry } from "./PipelineTelemetry";
 import { SelectionTutorPopover } from "./SelectionTutorPopover";
 import { QuizWorkspace } from "@/components/quiz/QuizWorkspace";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { RichText } from "@/components/ui/RichText";
 
 export interface CacheNotice {
@@ -31,6 +32,7 @@ export function StudyWorkspace({
   onRetryFailedBatches,
   onDismissBackgroundError,
   onRegenerate,
+  onReupload,
   onDismissCacheNotice,
 }: {
   state: StoredWorkspaceState;
@@ -42,6 +44,7 @@ export function StudyWorkspace({
   onRetryFailedBatches?: () => void;
   onDismissBackgroundError?: () => void;
   onRegenerate?: () => void;
+  onReupload?: () => void;
   onDismissCacheNotice?: () => void;
 }) {
   const { lesson, view, activeModuleIndex, completedModuleIds, quizAnswers, quizFinished } = state;
@@ -136,6 +139,71 @@ export function StudyWorkspace({
               : "max-w-none px-6 lg:px-10 xl:px-12"
           }`}
         >
+          {/* Incomplete Cached Lesson Warning Banner (shown when interrupted mid-background-load) */}
+          {!state.isDemo &&
+            !isUpdating &&
+            state.completeness &&
+            !state.completeness.isComplete && (
+              <div
+                role="alert"
+                className="lectra-no-print mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs print:hidden sm:text-sm"
+                style={{
+                  borderColor: "var(--warning-border)",
+                  backgroundColor: "var(--warning-soft)",
+                  color: "var(--warning-ink)",
+                }}
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
+                  <span
+                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border bg-[var(--bg-card)] sm:mt-0"
+                    style={{
+                      borderColor: "var(--warning-border)",
+                      color: "var(--warning)",
+                    }}
+                  >
+                    <AlertTriangle size={14} />
+                  </span>
+                  <div className="min-w-0 leading-relaxed">
+                    <span className="font-semibold">
+                      บทเรียนนี้ยังโหลดไม่ครบ (โหลดได้ {state.completeness.loadedSlidesCount}/
+                      {state.completeness.expectedSlidesCount} หน้า)
+                    </span>{" "}
+                    <span className="text-[var(--text-secondary)]">
+                      เนื่องจากการโหลดถูกขัดจังหวะ — กดอัปโหลดไฟล์เดิมเพื่อสร้างใหม่
+                    </span>
+                  </div>
+                </div>
+
+                {onRegenerate ? (
+                  <button
+                    type="button"
+                    onClick={onRegenerate}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition hover:brightness-95"
+                    style={{
+                      backgroundColor: "var(--warning-cta-bg)",
+                      color: "var(--warning-cta-text)",
+                    }}
+                  >
+                    <RotateCcw size={12} />
+                    สร้างใหม่ทันที
+                  </button>
+                ) : onReupload ? (
+                  <button
+                    type="button"
+                    onClick={onReupload}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition hover:brightness-95"
+                    style={{
+                      backgroundColor: "var(--warning-cta-bg)",
+                      color: "var(--warning-cta-text)",
+                    }}
+                  >
+                    <UploadCloud size={12} />
+                    อัปโหลดไฟล์เดิม
+                  </button>
+                ) : null}
+              </div>
+            )}
+
           {/* Subtle Local Cache Hit Banner + Optional Regenerate Action */}
           <AnimatePresence>
             {cacheNotice && (
@@ -230,12 +298,18 @@ export function StudyWorkspace({
                   onComplete={complete}
                 />
               </div>
-              <SelectionTutorPopover
-                key={currentModule.id}
-                containerRef={readingAreaRef}
-                module={currentModule}
-                lessonTitle={lesson.lessonTitle}
-              />
+              <ErrorBoundary
+                resetKey={currentModule.id}
+                compact
+                fallbackTitle="Micro-tutor hit a display error"
+              >
+                <SelectionTutorPopover
+                  key={currentModule.id}
+                  containerRef={readingAreaRef}
+                  module={currentModule}
+                  lessonTitle={lesson.lessonTitle}
+                />
+              </ErrorBoundary>
             </>
           ) : (
             <QuizWorkspace

@@ -180,7 +180,7 @@
   --step-dot-future: #DDD9CE;
 
   /* InteractiveDiagram tokens */
-  --diagram-edge-idle: rgba(26, 26, 25, 0.2);
+  --diagram-edge-idle: rgba(26, 26, 25, 0.28);
   --diagram-edge-hot: #C95D3A;
   --diagram-pill-bg: #FFFFFF;
   --diagram-pill-border: rgba(201, 93, 58, 0.45);
@@ -189,6 +189,7 @@
   --diagram-node-sel-bg: #FDF1EC;
   --diagram-node-sel-border: #C95D3A;
   --diagram-node-sel-shadow: 0 0 0 2px rgba(201, 93, 58, 0.2), 0 4px 12px -2px rgba(26, 26, 25, 0.08);
+  --diagram-node-dim-opacity: 0.62;
 
   /* CompareMatrix soft editorial tinted panels (slate-blue, teal, sage-green, warm ochre) */
   --cmp-indigo-bg: #EEF3FA;
@@ -427,6 +428,7 @@
   --diagram-node-sel-bg: linear-gradient(180deg, rgba(99, 102, 241, 0.25), rgba(99, 102, 241, 0.1));
   --diagram-node-sel-border: rgba(129, 140, 248, 0.75);
   --diagram-node-sel-shadow: 0 0 0 2px rgba(129, 140, 248, 0.45), 0 12px 28px -8px rgba(99, 102, 241, 0.5);
+  --diagram-node-dim-opacity: 0.46;
 
   /* CompareMatrix midnight accent sets */
   --cmp-indigo-bg: rgba(99, 102, 241, 0.09);
@@ -744,6 +746,7 @@ input:focus-visible {
     --diagram-node-sel-bg: #FDF1EC;
     --diagram-node-sel-border: #C95D3A;
     --diagram-node-sel-shadow: none;
+    --diagram-node-dim-opacity: 0.72;
 
     --cmp-indigo-bg: #EEF3FA;
     --cmp-indigo-border: #C8D7EC;

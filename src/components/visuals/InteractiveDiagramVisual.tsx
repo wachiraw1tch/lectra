@@ -149,8 +149,8 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
     for (const item of list) {
       if (!item.hot || !item.label) continue;
       for (const prev of placed) {
-        if (Math.abs(item.lx - prev.x) < 95 && Math.abs(item.ly - prev.y) < 28) {
-          item.ly = prev.y + 28;
+        if (Math.abs(item.lx - prev.x) < 108 && Math.abs(item.ly - prev.y) < 32) {
+          item.ly = prev.y + 32;
         }
       }
       placed.push({ x: item.lx, y: item.ly });
@@ -225,7 +225,7 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                     color: "var(--diagram-pill-text)",
                     boxShadow: "var(--diagram-pill-shadow)",
                   }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium backdrop-blur-sm"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border px-3 py-0.5 font-mono text-sm font-medium backdrop-blur-sm"
                 >
                   {e.label}
                 </span>
@@ -260,13 +260,12 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                       }}
                       onClick={() => setSelected(n.id)}
                       animate={{
-                        opacity: dim ? 0.38 : 1,
                         scale: isSel ? 1.04 : 1,
                       }}
                       whileHover={{ scale: 1.04 }}
                       transition={{ type: "spring", stiffness: 360, damping: 26 }}
-                      style={
-                        isSel
+                      style={{
+                        ...(isSel
                           ? {
                               background: "var(--diagram-node-sel-bg)",
                               borderColor: "var(--diagram-node-sel-border)",
@@ -276,9 +275,10 @@ export function InteractiveDiagramVisual({ spec }: { spec: InteractiveDiagramVis
                               backgroundColor: "var(--bg-card)",
                               borderColor: "var(--border-strong)",
                               boxShadow: "var(--shadow-card)",
-                            }
-                      }
-                      className="min-w-[160px] rounded-2xl border-[1.5px] px-4 py-3.5 text-left transition-colors"
+                            }),
+                        opacity: dim ? "var(--diagram-node-dim-opacity, 0.62)" : 1,
+                      }}
+                      className="min-w-[160px] rounded-2xl border-[1.5px] px-4 py-3.5 text-left transition-[opacity,background-color,border-color,box-shadow] duration-200"
                     >
                       <div className="study-node-label font-semibold text-[var(--text-primary)]">
                         {cleanMathText(n.label)}

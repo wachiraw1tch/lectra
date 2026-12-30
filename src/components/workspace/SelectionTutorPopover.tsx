@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertCircle, Loader2, Send, Sparkles, X } from "lucide-react";
 import type { LessonModule } from "@/types/lesson";
+import { buildGeminiHeaders } from "@/lib/storage";
 import { RichText } from "@/components/ui/RichText";
 
 interface SelectionAnchor {
@@ -42,7 +43,7 @@ export function SelectionTutorPopover({
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<TutorMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; isRateLimit?: boolean } | null>(null);
   const [followUpInput, setFollowUpInput] = useState("");
   const [followUpCount, setFollowUpCount] = useState(0);
 
@@ -62,10 +63,11 @@ export function SelectionTutorPopover({
     setFollowUpCount(0);
   }, []);
 
-  // Abort in-flight stream on unmount.
+  // Abort in-flight stream on unmount and detach ref so finally never sets state after unmount.
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, []);
 
@@ -210,32 +212,43 @@ export function SelectionTutorPopover({
       try {
         const res = await fetch("/api/ask-selection", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: buildGeminiHeaders(),
           signal: controller.signal,
           body: JSON.stringify({
-            selectedText,
-            followUpQuestion,
-            history: priorHistory?.slice(-4),
+            selectedText: selectedText.slice(0, 1450),
+            followUpQuestion: followUpQuestion?.slice(0, 480),
+            history: priorHistory
+              ?.slice(-4)
+              .filter((t) => t.text.trim().length > 0)
+              .map((t) => ({ role: t.role, text: t.text.slice(0, 3800) })),
             moduleContext: {
-              lessonTitle,
-              moduleTitle: module.title,
-              coreSummary: module.coreContent.summary,
-              coreKeyPoints: module.coreContent.keyPoints,
-              deepDive,
-              workedExample,
+              lessonTitle: lessonTitle.slice(0, 280),
+              moduleTitle: module.title.slice(0, 280),
+              coreSummary: module.coreContent.summary.slice(0, 2800),
+              coreKeyPoints: module.coreContent.keyPoints
+                .slice(0, 12)
+                .map((p) => p.slice(0, 1400)),
+              deepDive: deepDive.slice(0, 5500),
+              workedExample: workedExample?.slice(0, 2400),
             },
           }),
         });
 
         if (!res.ok || !res.body) {
           let errMsg = "Could not explain this selection right now.";
+          let isRateLimit = res.status === 429;
           try {
-            const data = (await res.json()) as { error?: string };
-            if (data.error) errMsg = data.error;
+            const data = (await res.json()) as { error?: string; hint?: string; code?: string };
+            if (data.code === "DEMO_RATE_LIMITED") isRateLimit = true;
+            if (data.error) {
+              errMsg = data.hint ? `${data.error} ${data.hint}` : data.error;
+            }
           } catch {
             // ignore json parse error
           }
-          throw new Error(errMsg);
+          const failure = new Error(errMsg) as Error & { isRateLimit?: boolean };
+          failure.isRateLimit = isRateLimit;
+          throw failure;
         }
 
         const reader = res.body.getReader();
@@ -266,7 +279,13 @@ export function SelectionTutorPopover({
         }
       } catch (err) {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : "Something went wrong.");
+        const isRateLimit = Boolean(
+          err && typeof err === "object" && "isRateLimit" in err && (err as { isRateLimit?: boolean }).isRateLimit,
+        );
+        setError({
+          message: err instanceof Error ? err.message : "Something went wrong.",
+          isRateLimit,
+        });
         // Remove empty placeholder assistant message on error.
         setMessages((prev) =>
           prev.length > 0 && prev[prev.length - 1].role === "model" && !prev[prev.length - 1].text
@@ -456,15 +475,23 @@ export function SelectionTutorPopover({
 
               {error && (
                 <div
-                  className="flex items-start gap-2 rounded-xl border p-3 text-xs"
-                  style={{
-                    borderColor: "var(--danger-border)",
-                    backgroundColor: "var(--danger-soft)",
-                    color: "var(--danger-ink)",
-                  }}
+                  className="flex items-start gap-2 rounded-xl border p-3 text-xs leading-relaxed"
+                  style={
+                    error.isRateLimit
+                      ? {
+                          borderColor: "var(--warning-border)",
+                          backgroundColor: "var(--warning-soft)",
+                          color: "var(--warning-ink)",
+                        }
+                      : {
+                          borderColor: "var(--danger-border)",
+                          backgroundColor: "var(--danger-soft)",
+                          color: "var(--danger-ink)",
+                        }
+                  }
                 >
                   <AlertCircle size={14} className="mt-0.5 shrink-0" />
-                  <span>{error}</span>
+                  <span>{error.message}</span>
                 </div>
               )}
             </div>

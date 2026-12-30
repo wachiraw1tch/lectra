@@ -230,7 +230,10 @@ export async function preScanPdfDeck(
   };
 }
 
-async function renderPageToJpegBase64(page: PdfPageProxy): Promise<string> {
+async function renderPageToJpegBase64(page: PdfPageProxy, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
   const base = page.getViewport({ scale: 1 });
   const scale = Math.min(MAX_WIDTH / base.width, 2);
   const viewport = page.getViewport({ scale });
@@ -242,7 +245,28 @@ async function renderPageToJpegBase64(page: PdfPageProxy): Promise<string> {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  await page.render({ canvasContext: ctx, canvas, viewport }).promise;
+  const renderTask = page.render({ canvasContext: ctx, canvas, viewport });
+  const onAbort = () => {
+    try {
+      renderTask.cancel();
+    } catch {
+      // ignore cancellation race
+    }
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    await renderTask.promise;
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    throw err;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
   const dataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
   return dataUrl.replace(/^data:image\/jpeg;base64,/, "");
 }
@@ -340,7 +364,7 @@ export async function prepareBatchSlides(
       const needsVision = hasVisuals || textLen < MIN_TEXT_ONLY_CHARS;
 
       if (needsVision) {
-        const imageBase64 = await renderPageToJpegBase64(page);
+        const imageBase64 = await renderPageToJpegBase64(page, signal);
         visionSlidesCount += 1;
         slides.push({
           page: p,

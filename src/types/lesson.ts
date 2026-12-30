@@ -94,7 +94,7 @@ export interface LessonModule {
     explanation: string;
     takeaway: string;
   };
-  visual: VisualSpec;
+  visual?: VisualSpec;
 }
 
 export interface MultipleChoiceQuestion {
@@ -145,6 +145,15 @@ export interface QuestionQuizStats {
 
 export type WorkspaceView = "study" | "quiz";
 
+export interface LessonCompletenessMeta {
+  isComplete: boolean;
+  expectedSlidesCount: number;
+  loadedSlidesCount: number;
+  completedBatches: number;
+  totalBatches: number;
+  pendingRanges?: { pageStart: number; pageEnd: number }[];
+}
+
 export interface StoredWorkspaceState {
   lesson: LessonPlan;
   isDemo: boolean;
@@ -155,6 +164,7 @@ export interface StoredWorkspaceState {
   quizFinished: boolean;
   quizStats?: Record<string, QuestionQuizStats>;
   telemetry?: LessonPipelineTelemetry;
+  completeness?: LessonCompletenessMeta;
 }
 
 export interface ApiErrorBody {

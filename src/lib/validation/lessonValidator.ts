@@ -644,9 +644,13 @@ export function validateAndHealLesson(lesson: LessonPlan): LessonValidationResul
 
   const healedModules: LessonModule[] = (lesson.modules ?? []).map((mod) => {
     const visual = mod.visual;
+    // Already cleanly omitted (e.g., broken visual stripped by normalizeGeminiLesson) — keep module text intact.
+    if (visual === undefined) {
+      return mod;
+    }
     if (!visual || typeof visual !== "object") {
       healedIssuesCount += 1;
-      return { ...mod, visual: buildTextSummaryFallback(mod) };
+      return { ...mod, visual: undefined };
     }
 
     if (visual.type === "step_flow") {
@@ -669,7 +673,7 @@ export function validateAndHealLesson(lesson: LessonPlan): LessonValidationResul
     }
 
     healedIssuesCount += 1;
-    return { ...mod, visual: buildTextSummaryFallback(mod) };
+    return { ...mod, visual: undefined };
   });
 
   const validModuleIds = new Set(healedModules.map((m) => m.id));

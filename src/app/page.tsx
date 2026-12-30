@@ -7,6 +7,7 @@ import type {
   BatchExecutionTelemetry,
   BatchInfo,
   BatchPreviousContext,
+  LessonCompletenessMeta,
   LessonPipelineTelemetry,
   LessonPlan,
   OutlineExecutionTelemetry,
@@ -14,22 +15,28 @@ import type {
   StoredWorkspaceState,
 } from "@/types/lesson";
 import {
+  buildGeminiHeaders,
   clearActiveLibraryId,
   clearStoredWorkspace,
+  clearUserApiKey,
   DEFAULT_STUDY_FONT_SIZE,
   loadActiveLibraryId,
   loadStoredWorkspace,
   loadStudyFontSize,
+  loadUserApiKey,
   saveActiveLibraryId,
   saveStoredWorkspace,
   saveStudyFontSize,
+  saveUserApiKey,
   type StudyFontSize,
 } from "@/lib/storage";
 import {
   computePdfLessonId,
   deleteLibraryLesson,
   getLibraryLesson,
+  isIncompleteLibraryRecord,
   listLibraryLessons,
+  resolveRecordCompleteness,
   saveLibraryLesson,
   touchLibraryLessonOpened,
   updateLibraryLesson,
@@ -42,7 +49,7 @@ import {
   saveLectraTheme,
   type LectraTheme,
 } from "@/lib/theme";
-import { DEMO_LESSON } from "@/lib/demo/httpTcpLesson";
+import { SAMPLE_LESSON, SAMPLE_LESSON_TELEMETRY } from "@/data/sampleLesson";
 import {
   getPdfPageCount,
   prepareBatchSlides,
@@ -57,6 +64,7 @@ import {
 import { validateAndHealLesson } from "@/lib/validation/lessonValidator";
 import { exportLessonAsAnkiCsv, exportLessonAsMarkdown } from "@/lib/export/lessonExport";
 import { Navbar } from "@/components/layout/Navbar";
+import { ApiKeyModal } from "@/components/ui/ApiKeyModal";
 import { GenerationLoader, type GenerationStatus } from "@/components/upload/GenerationLoader";
 import { UploadStudio, type GenerateRequest } from "@/components/upload/UploadStudio";
 import { StudyWorkspace, type CacheNotice } from "@/components/workspace/StudyWorkspace";
@@ -84,22 +92,6 @@ interface ActiveBatchSession {
 const BACKGROUND_CONCURRENCY = 3;
 const WORKER_STAGGER_MS = 300;
 const USD_TO_THB = 34.5;
-
-const DEMO_TELEMETRY: LessonPipelineTelemetry = {
-  totalLatencyMs: 0,
-  timeToFirstBatchMs: 0,
-  modelsUsed: { "demo-preset": 1 },
-  fallbackCount: 0,
-  retryCount: 0,
-  healedIssuesCount: 0,
-  visionSlidesCount: 0,
-  textOnlySlidesCount: 0,
-  inputTokens: 0,
-  outputTokens: 0,
-  estimatedCostUsd: 0,
-  estimatedCostThb: 0,
-  cacheHit: true,
-};
 
 function mergeBatchTelemetry(
   base: LessonPipelineTelemetry,
@@ -154,10 +146,34 @@ function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function buildCompletenessMeta(
+  allBatches: BatchInfo[],
+  completedMap: Map<number, LessonPlan>,
+  startPage: number,
+  endPage: number,
+): LessonCompletenessMeta {
+  const expectedSlidesCount = Math.max(1, endPage - startPage + 1);
+  const loadedSlidesCount = allBatches
+    .filter((b) => completedMap.has(b.batchIndex))
+    .reduce((sum, b) => sum + Math.max(0, b.pageEnd - b.pageStart + 1), 0);
+  const pendingRanges = allBatches
+    .filter((b) => !completedMap.has(b.batchIndex))
+    .map((b) => ({ pageStart: b.pageStart, pageEnd: b.pageEnd }));
+  return {
+    isComplete: pendingRanges.length === 0,
+    expectedSlidesCount,
+    loadedSlidesCount: Math.min(loadedSlidesCount, expectedSlidesCount),
+    completedBatches: completedMap.size,
+    totalBatches: allBatches.length,
+    pendingRanges,
+  };
+}
+
 const freshState = (
   lesson: LessonPlan,
   isDemo: boolean,
   telemetry?: LessonPipelineTelemetry,
+  completeness?: LessonCompletenessMeta,
 ): StoredWorkspaceState => ({
   lesson,
   isDemo,
@@ -168,6 +184,7 @@ const freshState = (
   quizFinished: false,
   quizStats: {},
   telemetry,
+  completeness,
 });
 
 function stateFromLibraryRecord(
@@ -200,6 +217,7 @@ function stateFromLibraryRecord(
     quizFinished: record.quizFinished ?? false,
     quizStats: record.quizStats ?? {},
     telemetry: options?.markCacheHit ? { ...baseTel, cacheHit: true } : baseTel,
+    completeness: resolveRecordCompleteness(record) ?? undefined,
   };
 }
 
@@ -235,6 +253,8 @@ export default function Home() {
   const [focusMode, setFocusMode] = useState(false);
   const [libraryItems, setLibraryItems] = useState<LibraryLessonRecord[]>([]);
   const [cacheNotice, setCacheNotice] = useState<CacheNotice | null>(null);
+  const [userApiKey, setUserApiKey] = useState("");
+  const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const batchSessionRef = useRef<ActiveBatchSession | null>(null);
@@ -251,9 +271,11 @@ export default function Home() {
     let cancelled = false;
     const savedFontSize = loadStudyFontSize();
     const savedTheme = loadLectraTheme();
+    const savedApiKey = loadUserApiKey();
     /* eslint-disable react-hooks/set-state-in-effect */
     setFontSize(savedFontSize);
     setTheme(savedTheme);
+    setUserApiKey(savedApiKey);
     /* eslint-enable react-hooks/set-state-in-effect */
 
     void (async () => {
@@ -328,6 +350,16 @@ export default function Home() {
     if (!ws?.lesson) return;
     exportLessonAsMarkdown(ws.lesson);
   }, [ws]);
+
+  const handleSaveApiKey = useCallback((nextKey: string) => {
+    saveUserApiKey(nextKey);
+    setUserApiKey(nextKey.trim());
+  }, []);
+
+  const handleClearApiKey = useCallback(() => {
+    clearUserApiKey();
+    setUserApiKey("");
+  }, []);
 
   const handleExportAnki = useCallback(() => {
     if (!ws?.lesson) return;
@@ -438,8 +470,8 @@ export default function Home() {
     setBgStatus(null);
     setCacheNotice(null);
     setError(null);
-    const { lesson: healedDemo } = validateAndHealLesson(DEMO_LESSON);
-    setWs(freshState(healedDemo, true, DEMO_TELEMETRY));
+    const { lesson: healedSample } = validateAndHealLesson(SAMPLE_LESSON);
+    setWs(freshState(healedSample, true, SAMPLE_LESSON_TELEMETRY));
     setPhase("workspace");
   };
 
@@ -506,7 +538,7 @@ export default function Home() {
 
     const res = await fetch("/api/generate-lesson", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildGeminiHeaders(),
       signal,
       body: JSON.stringify({
         slides,
@@ -529,7 +561,8 @@ export default function Home() {
     } & Partial<ApiErrorBody> = {};
     try {
       data = await res.json();
-    } catch {
+    } catch (parseErr) {
+      if (isAbortError(parseErr, signal)) throw parseErr;
       throw {
         error: `Server returned an unreadable response (HTTP ${res.status}).`,
         code: "BAD_RESPONSE",
@@ -667,11 +700,18 @@ export default function Home() {
           });
           session.telemetry = updatedTelemetry;
 
-          // Persist updated merged lesson, telemetry & failed batch metadata into IndexedDB immediately.
+          // Persist updated merged lesson, completeness, telemetry & failed batch metadata into IndexedDB immediately.
+          const updatedCompleteness = buildCompletenessMeta(
+            allBatches,
+            completedMap,
+            req.startPage,
+            req.endPage,
+          );
           void updateLibraryLesson(stableLessonId, {
             lesson: mergedLesson,
             title: mergedLesson.lessonTitle,
             failedBatchMeta: buildFailedMeta(),
+            completeness: updatedCompleteness,
             telemetry: updatedTelemetry,
             lastOpenedAt: Date.now(),
           });
@@ -688,6 +728,7 @@ export default function Home() {
               lesson: mergedLesson,
               activeModuleIndex: preservedIndex >= 0 ? preservedIndex : prev.activeModuleIndex,
               telemetry: updatedTelemetry,
+              completeness: updatedCompleteness,
             };
           });
         } catch (err) {
@@ -739,11 +780,20 @@ export default function Home() {
           totalLatencyMs: Math.round(performance.now() - session.pipelineStartMs),
         };
         session.telemetry = finalTelemetry;
+        const finalCompleteness = buildCompletenessMeta(
+          allBatches,
+          completedMap,
+          req.startPage,
+          req.endPage,
+        );
         setWs((prev) =>
-          prev && prev.lesson.id === stableLessonId ? { ...prev, telemetry: finalTelemetry } : prev,
+          prev && prev.lesson.id === stableLessonId
+            ? { ...prev, telemetry: finalTelemetry, completeness: finalCompleteness }
+            : prev,
         );
         void updateLibraryLesson(stableLessonId, {
           failedBatchMeta: buildFailedMeta(),
+          completeness: finalCompleteness,
           telemetry: finalTelemetry,
           lastOpenedAt: Date.now(),
         }).then(() => refreshLibrary());
@@ -780,7 +830,7 @@ export default function Home() {
       fingerprint = await computePdfLessonId(req.file, req.mode);
       if (!options?.forceRegenerate) {
         const existing = await getLibraryLesson(fingerprint);
-        if (existing) {
+        if (existing && !isIncompleteLibraryRecord(existing)) {
           openFromLibrary(existing, req);
           return;
         }
@@ -849,7 +899,7 @@ export default function Home() {
           const outlineSignal = AbortSignal.any([signal, outlineTimeout]);
           const outlineRes = await fetch("/api/plan-outline", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: buildGeminiHeaders(),
             signal: outlineSignal,
             body: JSON.stringify({
               slides: preScan.summaries,
@@ -1005,6 +1055,13 @@ export default function Home() {
       saveActiveLibraryId(stableLessonId);
       cachedSourceReqRef.current = { ...req, pageCount: resolvedTotalPages };
 
+      const initialCompleteness = buildCompletenessMeta(
+        batches,
+        completedMap,
+        req.startPage,
+        req.endPage,
+      );
+
       await saveLibraryLesson({
         id: stableLessonId,
         fileName: req.file.name,
@@ -1018,6 +1075,7 @@ export default function Home() {
         lastOpenedAt: now,
         lesson: initialLesson,
         failedBatchMeta: null,
+        completeness: initialCompleteness,
         completedModuleIds: [],
         activeModuleIndex: 0,
         quizAnswers: {},
@@ -1029,7 +1087,7 @@ export default function Home() {
 
       // Immediately enter Study Workspace after Batch 1 so the user can start learning right away.
       setGenStatus(null);
-      setWs(freshState(initialLesson, false, initialTelemetry));
+      setWs(freshState(initialLesson, false, initialTelemetry, initialCompleteness));
       setPhase("workspace");
 
       const remainingBatches = batches.slice(1);
@@ -1096,6 +1154,8 @@ export default function Home() {
         onPrint={phase === "workspace" ? handlePrint : undefined}
         onExportMarkdown={phase === "workspace" && ws ? handleExportMarkdown : undefined}
         onExportAnki={phase === "workspace" && ws ? handleExportAnki : undefined}
+        hasCustomKey={Boolean(userApiKey)}
+        onOpenApiKey={() => setApiKeyModalOpen(true)}
         onClear={phase === "workspace" ? clearAll : undefined}
       />
       {phase === "hydrating" && null}
@@ -1103,8 +1163,10 @@ export default function Home() {
         <UploadStudio
           error={error}
           libraryItems={libraryItems}
+          hasCustomKey={Boolean(userApiKey)}
           onGenerate={(req) => void generate(req)}
           onDemo={startDemo}
+          onOpenApiKey={() => setApiKeyModalOpen(true)}
           onOpenLibraryItem={(rec) => openFromLibrary(rec)}
           onDeleteLibraryItem={(id) => void handleDeleteLibraryItem(id)}
           onCacheHit={(rec, sourceReq) => openFromLibrary(rec, sourceReq)}
@@ -1124,7 +1186,16 @@ export default function Home() {
           onRetryFailedBatches={retryFailedBatches}
           onDismissBackgroundError={() => setBgStatus(null)}
           onRegenerate={cacheNotice?.fromUpload ? handleRegenerate : undefined}
+          onReupload={clearAll}
           onDismissCacheNotice={() => setCacheNotice(null)}
+        />
+      )}
+      {apiKeyModalOpen && (
+        <ApiKeyModal
+          initialKey={userApiKey}
+          onSave={handleSaveApiKey}
+          onClear={handleClearApiKey}
+          onClose={() => setApiKeyModalOpen(false)}
         />
       )}
     </div>

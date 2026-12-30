@@ -14,7 +14,7 @@ import type {
 } from "@/types/lesson";
 import { validateAndHealLesson } from "@/lib/validation/lessonValidator";
 import { buildSystemPrompt, buildUserPrompt, type OutlinePromptContext } from "./prompt";
-import { getGeminiResponseSchema, normalizeGeminiLesson } from "./schema";
+import { getGeminiResponseSchema, normalizeGeminiLessonWithStats } from "./schema";
 
 export class GeminiApiError extends Error {
   constructor(
@@ -46,6 +46,33 @@ export interface GenerateLessonOptions {
   allBatchTopics?: string[];
   telemetry?: SlideVisionTelemetry;
   signal?: AbortSignal;
+  apiKeyOverride?: string;
+}
+
+function resolveGeminiApiKey(apiKeyOverride?: string): { apiKey: string; isByok: boolean } {
+  const custom = apiKeyOverride?.trim();
+  if (custom) {
+    return { apiKey: custom, isByok: true };
+  }
+  const serverKey = process.env.GEMINI_API_KEY?.trim();
+  if (!serverKey || serverKey === "your_gemini_api_key_here") {
+    throw new GeminiApiError(
+      "GEMINI_API_KEY is not configured.",
+      "MISSING_API_KEY",
+      503,
+      "Add your own Gemini API key via the 'API Key' button in the top bar (or configure GEMINI_API_KEY in .env.local), or explore the instant 0ms Sample Lesson.",
+    );
+  }
+  return { apiKey: serverKey, isByok: false };
+}
+
+/** Scrubs API keys or Google API key patterns before any string is logged or returned. */
+function redactSecrets(text: string, secret?: string): string {
+  let clean = text;
+  if (secret && secret.length >= 8) {
+    clean = clean.split(secret).join("[REDACTED_KEY]");
+  }
+  return clean.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_KEY]");
 }
 
 export interface GenerateLessonResult {
@@ -347,9 +374,13 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
+function mapError(
+  err: unknown,
+  attemptedModels: string[],
+  options?: { isByok?: boolean; secret?: string },
+): GeminiApiError {
   if (err instanceof GeminiApiError) return err;
-  const raw = err instanceof Error ? err.message : String(err);
+  const raw = redactSecrets(err instanceof Error ? err.message : String(err), options?.secret);
   const status = getStatusCode(err);
   const text = raw.toLowerCase();
   const uniqueAttempted = Array.from(new Set(attemptedModels));
@@ -364,10 +395,14 @@ function mapError(err: unknown, attemptedModels: string[]): GeminiApiError {
     text.includes("permission")
   ) {
     return new GeminiApiError(
-      "Gemini rejected the API key.",
+      options?.isByok
+        ? "Gemini rejected your custom API key."
+        : "Gemini rejected the server API key.",
       "INVALID_API_KEY",
       401,
-      "Check GEMINI_API_KEY in .env.local and restart the dev server.",
+      options?.isByok
+        ? "Your custom Gemini API key was rejected. Click 'API Key' in the top bar to update or remove it."
+        : "Check GEMINI_API_KEY in .env.local or add your own key via the 'API Key' button in the top bar.",
     );
   }
   if (isQuotaError(err)) {
@@ -571,15 +606,7 @@ export async function generateLessonFromSlides(
   languagePref: LanguagePreference,
   options: GenerateLessonOptions = {},
 ): Promise<GenerateLessonResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === "your_gemini_api_key_here") {
-    throw new GeminiApiError(
-      "GEMINI_API_KEY is not configured.",
-      "MISSING_API_KEY",
-      503,
-      "Copy .env.local.example to .env.local, add your key from https://aistudio.google.com/apikey, then restart the server. You can still try Demo Mode.",
-    );
-  }
+  const { apiKey, isByok } = resolveGeminiApiKey(options.apiKeyOverride);
 
   const {
     previousContext,
@@ -592,7 +619,9 @@ export async function generateLessonFromSlides(
     signal,
   } = options;
   const configuredChain = buildConfiguredModelChain();
-  const { activeChain: initialChain, skipped } = selectActiveModelChain(configuredChain);
+  const { activeChain: initialChain, skipped } = isByok
+    ? { activeChain: configuredChain, skipped: [] }
+    : selectActiveModelChain(configuredChain);
   const totalTimeoutMs =
     mode === "deep_mastery" ? DEEP_MASTERY_TOTAL_TIMEOUT_MS : EXAM_FOCUS_TOTAL_TIMEOUT_MS;
   const pageList = slides.map((x) => x.page);
@@ -714,8 +743,12 @@ export async function generateLessonFromSlides(
           );
         }
 
-        const rawLesson = normalizeGeminiLesson(JSON.parse(text), mode);
-        const { lesson, healedIssuesCount } = validateAndHealLesson(rawLesson);
+        const { lesson: rawLesson, healedCount: schemaHealed } = normalizeGeminiLessonWithStats(
+          JSON.parse(text),
+          mode,
+        );
+        const { lesson, healedIssuesCount: validatorHealed } = validateAndHealLesson(rawLesson);
+        const healedIssuesCount = schemaHealed + validatorHealed;
         modelCooldownUntil.delete(model);
 
         const tokensEstimated = promptTokens === undefined || outputTokens === undefined;
@@ -782,21 +815,30 @@ export async function generateLessonFromSlides(
 
         if (isFatalAuthOrPayloadError(err)) {
           console.error(
-            `[Lectra AI] Fatal error after ${elapsed} with ${model}: ${err instanceof Error ? err.message : String(err)}`,
+            `[Lectra AI] Fatal error after ${elapsed} with ${model}: ${redactSecrets(
+              err instanceof Error ? err.message : String(err),
+              apiKey,
+            )}`,
           );
-          throw mapError(err, attemptedModels);
+          throw mapError(err, attemptedModels, { isByok, secret: apiKey });
         }
 
         if (isQuotaError(err)) {
-          markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+          if (!isByok) {
+            markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+          }
           console.warn(
-            `[Lectra AI] HTTP 429 / quota exceeded on ${model} after ${elapsed} (${batchTag}). Cooling down for ${QUOTA_COOLDOWN_MS / 60000}m.`,
+            `[Lectra AI] HTTP 429 / quota exceeded on ${model} after ${elapsed} (${batchTag}).${
+              isByok ? " (BYOK)" : ` Cooling down for ${QUOTA_COOLDOWN_MS / 60000}m.`
+            }`,
           );
           return null;
         }
 
         if (isModelNotFoundError(err)) {
-          markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+          if (!isByok) {
+            markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+          }
           console.warn(`[Lectra AI] Model ${model} returned 404 after ${elapsed}.`);
           return null;
         }
@@ -804,7 +846,7 @@ export async function generateLessonFromSlides(
         if (err instanceof DOMException && err.name === "TimeoutError") {
           markCooldown(model, STALL_TIMEOUT_COOLDOWN_MS, "stall");
           console.warn(
-            `[Lectra AI] ${err.message} after ${elapsed} (${batchTag}). Cooling down for ${STALL_TIMEOUT_COOLDOWN_MS / 1000}s and failing over...`,
+            `[Lectra AI] ${redactSecrets(err.message, apiKey)} after ${elapsed} (${batchTag}). Cooling down for ${STALL_TIMEOUT_COOLDOWN_MS / 1000}s and failing over...`,
           );
           return null;
         }
@@ -813,17 +855,19 @@ export async function generateLessonFromSlides(
           markCooldown(model, SPIKE_503_COOLDOWN_MS, "503");
           if (!retryableModels.includes(model)) retryableModels.push(model);
           console.warn(
-            `[Lectra AI] Transient 5xx/network error after ${elapsed} with ${model} (${batchTag}): ${
-              err instanceof Error ? err.message.slice(0, 150) : String(err)
-            }. Failing over immediately...`,
+            `[Lectra AI] Transient 5xx/network error after ${elapsed} with ${model} (${batchTag}): ${redactSecrets(
+              err instanceof Error ? err.message.slice(0, 150) : String(err),
+              apiKey,
+            )}. Failing over immediately...`,
           );
           return null;
         }
 
         console.warn(
-          `[Lectra AI] Failed after ${elapsed} with ${model} (${batchTag}): ${
-            err instanceof Error ? err.message.slice(0, 200) : String(err)
-          }. Failing over...`,
+          `[Lectra AI] Failed after ${elapsed} with ${model} (${batchTag}): ${redactSecrets(
+            err instanceof Error ? err.message.slice(0, 200) : String(err),
+            apiKey,
+          )}. Failing over...`,
         );
         return null;
       }
@@ -862,7 +906,7 @@ export async function generateLessonFromSlides(
   console.warn(
     `[Lectra AI] All active models failed for ${batchTag}: [${Array.from(new Set(attemptedModels)).join(" -> ")}]`,
   );
-  throw mapError(lastError, attemptedModels);
+  throw mapError(lastError, attemptedModels, { isByok, secret: apiKey });
 }
 
 // ============================================================================
@@ -1016,14 +1060,14 @@ export async function planSemanticOutline(
   endPage: number,
   languagePref: LanguagePreference,
   signal?: AbortSignal,
+  apiKeyOverride?: string,
 ): Promise<SemanticOutlineResponse & { usedModel: string }> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === "your_gemini_api_key_here") {
-    throw new GeminiApiError("GEMINI_API_KEY is not configured.", "MISSING_API_KEY", 503);
-  }
+  const { apiKey, isByok } = resolveGeminiApiKey(apiKeyOverride);
 
   const configuredChain = buildConfiguredModelChain();
-  const { activeChain } = selectActiveModelChain(configuredChain);
+  const { activeChain } = isByok
+    ? { activeChain: configuredChain }
+    : selectActiveModelChain(configuredChain);
   const candidates = activeChain.slice(0, 2);
   const ai = new GoogleGenAI({ apiKey });
 
@@ -1137,20 +1181,27 @@ ${slideDigest}`;
       if (isClientCancelled(signal)) {
         throw new GeminiApiError("Outline planning cancelled.", "CANCELLED", 499);
       }
+      if (isFatalAuthOrPayloadError(err)) {
+        throw mapError(err, candidates, { isByok, secret: apiKey });
+      }
       if (isQuotaError(err)) {
-        markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+        if (!isByok) markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
       } else if (isTransientServerError(err)) {
         markCooldown(model, SPIKE_503_COOLDOWN_MS, "503");
       }
       console.warn(
-        `[Lectra AI] Pass 0 Semantic Outline failed on ${model} after ${elapsed}: ${
-          err instanceof Error ? err.message.slice(0, 140) : String(err)
-        }`,
+        `[Lectra AI] Pass 0 Semantic Outline failed on ${model} after ${elapsed}: ${redactSecrets(
+          err instanceof Error ? err.message.slice(0, 140) : String(err),
+          apiKey,
+        )}`,
       );
     }
   }
 
-  throw mapError(lastError ?? new DOMException("Outline timeout", "TimeoutError"), candidates);
+  throw mapError(lastError ?? new DOMException("Outline timeout", "TimeoutError"), candidates, {
+    isByok,
+    secret: apiKey,
+  });
 }
 
 // ============================================================================
@@ -1187,19 +1238,14 @@ const SELECTION_TUTOR_TTFT_MS = 10_000;
 export async function streamSelectionTutor(
   input: AskSelectionInput,
   signal?: AbortSignal,
+  apiKeyOverride?: string,
 ): Promise<ReadableStream<Uint8Array>> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === "your_gemini_api_key_here") {
-    throw new GeminiApiError(
-      "GEMINI_API_KEY is not configured.",
-      "MISSING_API_KEY",
-      503,
-      "Add GEMINI_API_KEY in .env.local and restart the server.",
-    );
-  }
+  const { apiKey, isByok } = resolveGeminiApiKey(apiKeyOverride);
 
   const configuredChain = buildConfiguredModelChain();
-  const { activeChain } = selectActiveModelChain(configuredChain);
+  const { activeChain } = isByok
+    ? { activeChain: configuredChain }
+    : selectActiveModelChain(configuredChain);
   const ai = new GoogleGenAI({ apiKey });
 
   const { moduleContext, selectedText, followUpQuestion, history } = input;
@@ -1208,11 +1254,14 @@ export async function streamSelectionTutor(
     .map((p) => `- ${p}`)
     .join("\n");
 
-  const systemInstruction = `You are Lectra, a friendly, concise university micro-tutor answering a student who highlighted a specific phrase or code snippet inside their current lesson module.
+  const systemInstruction = `You are Lectra, a concise university micro-tutor explaining a specific phrase, formula, or code snippet highlighted by a student inside their current lesson module.
 
-LANGUAGE & STYLE:
+LANGUAGE & FORMATTING RULES (STRICTLY MANDATORY):
+- Start DIRECTLY with the explanation. NEVER begin with greetings, pleasantries, or filler (NO "สวัสดีครับ!", "สวัสดีค่ะ", "ได้เลยครับ", "Hello!", "Sure!", "Great question!").
 - Explain in clear, natural Thai (ภาษาไทย) while keeping technical terms, code identifiers, commands, and formulas in English.
-- Be crisp, direct, and intuitive (2–3 short paragraphs or tight bullets, ~100–200 words).
+- Keep answers concise, crisp, and scannable for a compact popover card (~80–160 words; 1–2 short paragraphs plus a brief list or quick example if helpful).
+- NEVER use Markdown headings (#, ##, ###, ####). For short section labels, put **bold text** on its own line instead (e.g., **ตัวอย่างสั้นๆ**).
+- Always place a blank line before any list, and put EVERY numbered step (1., 2., 3.) or bullet point (- ) on its own new line. Never inline "1. ... 2. ... 3. ..." in one paragraph.
 - Use Markdown **bold** and \`inline code\` cleanly. Do NOT use raw LaTeX dollar-sign wrappers ($...$); write plain or Unicode notation instead (e.g., P₀, P₁, →, ×).
 - Anchor your explanation directly to the module context below so terminology and examples stay 100% consistent.
 
@@ -1356,20 +1405,24 @@ ${moduleContext.workedExample ? `- Worked Example: ${moduleContext.workedExample
       if (isClientCancelled(signal)) {
         throw new GeminiApiError("Cancelled.", "CANCELLED", 499);
       }
+      if (isFatalAuthOrPayloadError(err)) {
+        throw mapError(err, activeChain, { isByok, secret: apiKey });
+      }
       if (isQuotaError(err)) {
-        markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
+        if (!isByok) markCooldown(model, QUOTA_COOLDOWN_MS, "quota");
       } else if (ttftTimedOut) {
         markCooldown(model, STALL_TIMEOUT_COOLDOWN_MS, "stall");
       } else if (isTransientServerError(err)) {
         markCooldown(model, SPIKE_503_COOLDOWN_MS, "503");
       }
       console.warn(
-        `[Lectra Tutor] ${model} failed before first chunk (${formatElapsed(attemptStart)}): ${
-          err instanceof Error ? err.message.slice(0, 140) : String(err)
-        }`,
+        `[Lectra Tutor] ${model} failed before first chunk (${formatElapsed(attemptStart)}): ${redactSecrets(
+          err instanceof Error ? err.message.slice(0, 140) : String(err),
+          apiKey,
+        )}`,
       );
     }
   }
 
-  throw mapError(lastError, activeChain);
+  throw mapError(lastError, activeChain, { isByok, secret: apiKey });
 }

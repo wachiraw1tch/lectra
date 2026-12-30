@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { GeminiApiError, streamSelectionTutor } from "@/lib/gemini/client";
+import {
+  buildRateLimitResponse,
+  enforceRateLimit,
+  extractByokKey,
+  MAX_TEXT_ROUTE_BODY_BYTES,
+  readBoundedJsonBody,
+} from "@/lib/security/rateLimit";
 
 export const maxDuration = 60;
+
+const ASK_RATE_LIMIT = 40;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
 
 const bodySchema = z.object({
   selectedText: z.string().trim().min(4).max(1500),
@@ -11,7 +21,7 @@ const bodySchema = z.object({
     .array(
       z.object({
         role: z.enum(["user", "model"]),
-        text: z.string().max(4000),
+        text: z.string().min(1).max(4000),
       }),
     )
     .max(6)
@@ -28,26 +38,34 @@ const bodySchema = z.object({
 });
 
 export async function POST(req: Request) {
-  let json: unknown;
-  try {
-    json = await req.json();
-  } catch {
+  const byok = extractByokKey(req);
+  if (byok.error) {
     return NextResponse.json(
-      { error: "Request body must be valid JSON.", code: "BAD_REQUEST" },
+      { error: byok.error, code: "INVALID_BYOK_KEY" },
       { status: 400 },
     );
   }
 
-  const parsed = bodySchema.safeParse(json);
+  const rl = enforceRateLimit(req, "ask", ASK_RATE_LIMIT, RATE_WINDOW_MS, Boolean(byok.key));
+  if (!rl.allowed) {
+    return buildRateLimitResponse(rl.retryAfterSec, ASK_RATE_LIMIT);
+  }
+
+  const bodyResult = await readBoundedJsonBody(req, MAX_TEXT_ROUTE_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+
+  const parsed = bodySchema.safeParse(bodyResult.json);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Please select at least 4 characters of lesson text.", code: "BAD_REQUEST" },
+      { error: "Invalid request: select 4–1500 characters of lesson text with valid module context.", code: "BAD_REQUEST" },
       { status: 400 },
     );
   }
 
   try {
-    const stream = await streamSelectionTutor(parsed.data, req.signal);
+    const stream = await streamSelectionTutor(parsed.data, req.signal, byok.key);
     return new Response(stream, {
       status: 200,
       headers: {

@@ -202,24 +202,31 @@ function renderInline(text: string): ReactNode[] {
 }
 
 type Block =
+  | { kind: "heading"; text: string }
   | { kind: "p"; text: string }
   | { kind: "ul"; items: string[] }
+  | { kind: "ol"; items: { num: string; text: string }[] }
   | { kind: "code"; lang?: string; code: string };
 
 function parseBlocks(src: string): Block[] {
   const blocks: Block[] = [];
   let para: string[] = [];
-  let list: string[] | null = null;
+  let ulItems: string[] | null = null;
+  let olItems: { num: string; text: string }[] | null = null;
   let codeLines: string[] | null = null;
   let codeLang: string | undefined;
 
   const flushPara = () => {
-    if (para.length) blocks.push({ kind: "p", text: para.join(" ") });
+    if (para.length) blocks.push({ kind: "p", text: para.join("\n") });
     para = [];
   };
-  const flushList = () => {
-    if (list) blocks.push({ kind: "ul", items: list });
-    list = null;
+  const flushUl = () => {
+    if (ulItems) blocks.push({ kind: "ul", items: ulItems });
+    ulItems = null;
+  };
+  const flushOl = () => {
+    if (olItems) blocks.push({ kind: "ol", items: olItems });
+    olItems = null;
   };
   const flushCode = () => {
     if (codeLines !== null) {
@@ -229,14 +236,15 @@ function parseBlocks(src: string): Block[] {
     codeLang = undefined;
   };
 
-  for (const raw of src.split("\n")) {
+  for (const raw of src.replace(/\r\n?/g, "\n").split("\n")) {
     const trimmed = raw.trim();
     if (trimmed.startsWith("```")) {
       if (codeLines !== null) {
         flushCode();
       } else {
         flushPara();
-        flushList();
+        flushUl();
+        flushOl();
         codeLang = trimmed.slice(3).trim() || undefined;
         codeLines = [];
       }
@@ -247,22 +255,62 @@ function parseBlocks(src: string): Block[] {
       continue;
     }
 
+    if (trimmed === "") {
+      flushPara();
+      flushUl();
+      flushOl();
+      continue;
+    }
+
+    // Strip/render Markdown headings (#, ##, ###, ...) cleanly as bold section labels.
+    const heading = /^#{1,6}\s+(.*)$/.exec(trimmed);
+    if (heading) {
+      flushPara();
+      flushUl();
+      flushOl();
+      const headingText = heading[1].replace(/\s+#+$/, "").trim();
+      if (headingText) {
+        blocks.push({ kind: "heading", text: headingText });
+      }
+      continue;
+    }
+
+    // Ignore bare Markdown horizontal rules (---, ***)
+    if (/^(?:[-*_]){3,}$/.test(trimmed)) {
+      flushPara();
+      flushUl();
+      flushOl();
+      continue;
+    }
+
+    // Numbered list item: 1. ..., 2) ...
+    const ordered = /^(\d+)[.)]\s+(.*)$/.exec(trimmed);
+    if (ordered) {
+      flushPara();
+      flushUl();
+      const cleaned = ordered[2].trim();
+      if (cleaned) (olItems ??= []).push({ num: ordered[1], text: cleaned });
+      continue;
+    }
+
+    // Unordered bullet item: - ..., * ..., • ...
     const bullet = /^[-*•–—]\s+(.*)$/.exec(trimmed);
     if (bullet) {
       flushPara();
+      flushOl();
       const cleaned = stripLeadingBullet(bullet[1]);
-      if (cleaned) (list ??= []).push(cleaned);
-    } else if (trimmed === "") {
-      flushPara();
-      flushList();
-    } else {
-      flushList();
-      para.push(trimmed);
+      if (cleaned) (ulItems ??= []).push(cleaned);
+      continue;
     }
+
+    flushUl();
+    flushOl();
+    para.push(trimmed);
   }
   flushCode();
   flushPara();
-  flushList();
+  flushUl();
+  flushOl();
   return blocks;
 }
 
@@ -271,8 +319,14 @@ export function RichText({ text, className = "" }: { text: string; className?: s
   return (
     <div className={`study-prose space-y-3.5 text-[var(--text-primary)] ${className}`}>
       {blocks.map((b, i) =>
-        b.kind === "p" ? (
-          <p key={i}>{renderInline(b.text)}</p>
+        b.kind === "heading" ? (
+          <p key={i} className="pt-1 font-semibold text-[var(--text-primary)]">
+            {renderInline(b.text)}
+          </p>
+        ) : b.kind === "p" ? (
+          <p key={i} className="whitespace-pre-line">
+            {renderInline(b.text)}
+          </p>
         ) : b.kind === "code" ? (
           <pre
             key={i}
@@ -280,6 +334,22 @@ export function RichText({ text, className = "" }: { text: string; className?: s
           >
             <code>{b.code}</code>
           </pre>
+        ) : b.kind === "ol" ? (
+          <ol key={i} className="space-y-2">
+            {b.items.map((it, k) => (
+              <li key={k} className="flex items-start gap-2.5">
+                <span
+                  className="mt-[0.15em] min-w-[1.25rem] shrink-0 font-mono text-[0.88em] font-semibold"
+                  style={{ color: "var(--accent-ink)" }}
+                >
+                  {it.num}.
+                </span>
+                <span className="min-w-0 flex-1 whitespace-pre-line">
+                  <Fragment>{renderInline(it.text)}</Fragment>
+                </span>
+              </li>
+            ))}
+          </ol>
         ) : (
           <ul key={i} className="space-y-2.5">
             {b.items.map((it, k) => (
@@ -288,7 +358,7 @@ export function RichText({ text, className = "" }: { text: string; className?: s
                   className="mt-[0.72em] h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: "var(--accent)", opacity: 0.78 }}
                 />
-                <span>
+                <span className="min-w-0 flex-1 whitespace-pre-line">
                   <Fragment>{renderInline(it)}</Fragment>
                 </span>
               </li>
